@@ -8,8 +8,8 @@ import React, { useMemo } from 'react';
  */
 export interface BurnFxData { id: number; kind: 'fail' | 'ok' }
 
-const Flame: React.FC<{ x: number; s: number; d: number; c1: string; c2: string }> = ({ x, s, d, c1, c2 }) => (
-  <svg viewBox="0 0 100 160" className="absolute bottom-0 burnfx-flame" aria-hidden="true"
+export const Flame: React.FC<{ x: number; s: number; d: number; c1: string; c2: string; loop?: boolean }> = ({ x, s, d, c1, c2, loop }) => (
+  <svg viewBox="0 0 100 160" className={`absolute bottom-0 ${loop ? 'flame-loop' : 'burnfx-flame'}`} aria-hidden="true"
     style={{ left: `${x}%`, width: `${s}vw`, minWidth: s * 3.2, animationDelay: `${d}s`, transformOrigin: '50% 100%' }}>
     <path d="M50 4 C62 40 96 58 92 104 C89 140 70 158 50 158 C30 158 10 142 8 108 C6 78 24 66 30 44 C36 64 44 70 48 74 C44 50 42 26 50 4 Z" fill={c1} />
     <path d="M52 62 C60 84 78 96 76 120 C74 142 64 152 52 152 C40 152 28 144 28 124 C28 108 38 100 42 88 C46 98 50 102 52 104 C50 92 48 78 52 62 Z" fill={c2} />

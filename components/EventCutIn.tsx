@@ -2,15 +2,16 @@ import React from 'react';
 import type { CutInEvent } from '../utils/economy';
 
 /**
- * YouTube っぽい「できごと」カットイン（2D の帯・小物・文字）。
- * しあしあ 3D はこの中では作らず、プレイ中の 1 体が左側へ飛んでくる（Game 側で動かす）。
- * 文字は 1 文字ずつイージングで出して、少しじっくり見せる。
+ * YouTube っぽい「できごと」のお知らせ（節目の登録者・場所の出世・BAN）。
+ * 譜面にかぶらないよう、上の数字のすぐ下に細い帯で出す。しあしあは、その場でできごとを演じる（Game 側）
  */
 export interface CutInData {
   id: number;
   event: CutInEvent;
   title: string;
   sub: string;
+  /** 配信する場所が変わったとき（「ライブハウスに 進出」） */
+  move?: string;
   shield?: string;
   quota?: boolean;       // この節目でノルマ達成
   durationMs: number;
@@ -118,46 +119,33 @@ const PROP: Record<CutInEvent, React.ReactNode> = {
   ban: <Hammer />,
 };
 
-/** area：出す場所（px）。プレイ中は譜面（押す所）と重ならない所を Game が渡す */
-const EventCutIn: React.FC<{ data: CutInData | null; mobile?: boolean; area?: { y: number; h: number } }> = ({ data, mobile, area }) => {
+/** y：出す高さ（px）。上の数字のすぐ下 */
+const EventCutIn: React.FC<{ data: CutInData | null; mobile?: boolean; y: number }> = ({ data, mobile, y }) => {
   if (!data) return null;
   const th = THEME[data.event];
-  const chars = Array.from(data.title);
+  const head = data.move ?? data.title;
+  const chars = Array.from(head);
+  const h = mobile ? 68 : 92;
   return (
-    <div
-      key={data.id}
-      className="ci-wrap absolute inset-x-0 z-[60] pointer-events-none"
-      style={{ top: area ? area.y : mobile ? '21%' : '15%', height: area ? Math.max(96, Math.min(area.h, mobile ? 210 : 250)) : mobile ? '25%' : '31%', ['--dur' as any]: `${data.durationMs}ms` }}
-    >
-      {/* 帯 */}
-      <div className="ci-band absolute inset-y-0 -left-[6%] -right-[6%] -skew-y-2 shadow-2xl overflow-hidden" style={{ background: th.band }}>
-        <div className="speedlines absolute inset-0 opacity-30" />
-        <div className="absolute inset-x-0 top-0 h-2 bg-white/80" />
-        <div className="absolute inset-x-0 bottom-0 h-2 bg-white/80" />
+    <div key={data.id} className="ci-wrap absolute inset-x-0 z-[60] pointer-events-none" style={{ top: y, height: h, ['--dur' as any]: `${data.durationMs}ms` }}>
+      <div className="ci-band absolute inset-y-0 -left-[6%] -right-[6%] shadow-2xl overflow-hidden border-y-[3px] border-white" style={{ background: th.band }}>
+        <div className="speedlines absolute inset-0 opacity-25" />
         {data.event === 'burn' && <Flames />}
         {data.event === 'ban' && <div className="absolute inset-0 ci-scan" />}
       </div>
-
-      {/* 右側：見出し */}
-      <div className={`absolute inset-y-0 right-[3%] ${mobile ? 'left-[45%]' : 'left-[36%]'} flex flex-col justify-center items-start gap-1 md:gap-2`}>
-        <div className="ci-tag flex items-center gap-2">
-          <span className="bg-red-600 text-white text-[10px] md:text-xs font-black px-2 py-0.5 rounded">LIVE</span>
-          <span className="bg-black/40 text-white text-[10px] md:text-sm font-bold px-2 py-0.5 rounded">{th.tag}</span>
-        </div>
-        <div className="flex items-center gap-2 md:gap-4">
-          <div
-            className="text-[1.45rem] leading-tight sm:text-4xl md:text-6xl font-black whitespace-nowrap"
-            style={{ color: th.title, WebkitTextStroke: `3px ${th.stroke}`, paintOrder: 'stroke fill' }}
-          >
-            {chars.map((c, i) => <span key={i} className="ci-char inline-block" style={{ ['--i' as any]: i }}>{c}</span>)}
+      <div className="absolute inset-0 flex items-center justify-center gap-3 md:gap-5 px-3">
+        {data.shield ? <div className="ci-shield shrink-0"><Shield kind={data.shield} /></div>
+          : PROP[data.event] && <div className="ci-prop shrink-0 ci-small">{PROP[data.event]}</div>}
+        <div className="shrink-0">
+          <div className="ci-tag flex items-center gap-1.5 whitespace-nowrap">
+            <span className="bg-[#1a1140] text-white text-[11px] md:text-sm font-black px-2 py-0.5 rounded">{data.sub.split('　')[0]}</span>
+            <span className="text-white text-[11px] md:text-sm font-bold" style={{ textShadow: '0 1px 0 rgba(0,0,0,0.4)' }}>{data.move ? data.title : data.sub.split('　')[1] ?? th.tag}</span>
           </div>
-          {PROP[data.event] && <div className="ci-prop shrink-0">{PROP[data.event]}</div>}
+          <div className="text-[clamp(1.2rem,6vw,1.45rem)] leading-tight md:text-4xl font-black whitespace-nowrap" style={{ color: th.title, WebkitTextStroke: `5px ${th.stroke}`, paintOrder: 'stroke fill' }}>
+            {chars.map((c, i) => <span key={i} className="ci-char inline-block whitespace-pre" style={{ ['--i' as any]: i }}>{c}</span>)}
+          </div>
         </div>
-        <div className="ci-sub flex items-center gap-2 flex-wrap">
-          {data.shield && <div className="ci-shield"><Shield kind={data.shield} /></div>}
-          <span className="bg-white text-slate-800 font-black text-xs md:text-lg px-3 py-1 rounded-full border-4 border-slate-800">{data.sub}</span>
-          {data.quota && <span className="ci-stamp bg-yellow-300 text-red-600 font-black text-sm md:text-xl px-3 py-1 rounded-lg border-4 border-red-600 -rotate-6">ノルマ達成</span>}
-        </div>
+        {data.quota && <span className="ci-stamp shrink-0 bg-[#ffd24a] text-[#b3121f] font-black text-xs md:text-xl px-2 py-1 rounded-lg border-[3px] border-[#b3121f] leading-tight text-center">ノルマ<br />達成</span>}
       </div>
     </div>
   );

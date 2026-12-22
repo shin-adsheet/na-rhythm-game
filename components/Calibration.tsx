@@ -102,55 +102,54 @@ const Calibration: React.FC<Props> = ({ input, mic, volume, onDone, onCancel }) 
 
   return (
     <div className="w-full h-full flex items-center justify-center p-4 relative z-30" onPointerDown={input === 'tap' && phase === 'run' ? (e) => { e.preventDefault(); record(e.timeStamp); } : undefined}>
-      <div className="bg-white/95 rounded-[2rem] border-8 border-sky-300 shadow-2xl w-full max-w-md p-6 flex flex-col items-center gap-4 text-center">
-        <div className="text-sky-500 font-black text-sm tracking-widest">タイミング合わせ</div>
-        <h2 className="text-2xl md:text-3xl font-black text-slate-800 leading-snug whitespace-pre-line">
+      <div className="bg-[#170f3a] text-white rounded-[1.75rem] border-[3px] border-white shadow-2xl w-full max-w-md p-5 flex flex-col items-center gap-4 text-center">
+        <div className="text-[#8fe4ff] font-black text-sm">タイミング合わせ</div>
+        <h2 className="text-2xl md:text-3xl font-black text-white leading-snug whitespace-pre-line">
           {input === 'mic' ? 'クリック音に合わせて\n「な」と言ってね' : 'クリック音に合わせて\nタップしてね'}
         </h2>
-        <p className="text-xs text-slate-500 leading-relaxed">
-          最初の 4 回は数えるだけ。高い音になったら 8 回、音とぴったり同じ瞬間に。<br />
-          イヤホンやスピーカーの遅れも、ここで自動で補正します。<br />
-          押したときの音は鳴りません。クリック音だけを聞いて、手ごたえは気にせずに。
+        <p className="text-sm text-white/85 leading-relaxed" style={{ textWrap: 'balance' as any }}>
+          はじめの4回は聞くだけ。高い音に変わったら、音とぴったり同じ瞬間に8回{input === 'mic' ? '言って' : '押して'}ください
         </p>
+        <p className="text-xs text-white/70 leading-relaxed" style={{ textWrap: 'balance' as any }}>イヤホンやスピーカーの遅れも、これで自動で直ります</p>
 
-        <div className={`w-40 h-40 rounded-full border-8 flex items-center justify-center transition-transform duration-75 ${measuring ? 'border-pink-400 bg-pink-50' : 'border-slate-200 bg-slate-50'} ${pulse ? 'scale-110' : 'scale-100'}`}>
-          <span className="text-5xl font-black text-slate-700 tabular-nums">
+        <div className={`w-40 h-40 rounded-full border-8 flex items-center justify-center transition-transform duration-75 ${measuring ? 'border-white bg-[#ff3f9b]' : 'border-white/40 bg-[#2a1d5c]'} ${pulse ? 'scale-110' : 'scale-100'}`}>
+          <span className="text-6xl font-black text-white tabular-nums">
             {phase === 'idle' ? 'な' : counting ? COUNT_IN - beatNo : measuring ? `${Math.min(MEASURE, beatNo - COUNT_IN + 1)}` : '済'}
           </span>
         </div>
         <div className="flex gap-1.5">
           {Array.from({ length: MEASURE }).map((_, i) => (
-            <span key={i} className={`w-3 h-3 rounded-full ${i < samples.length ? 'bg-pink-500' : 'bg-slate-200'}`} />
+            <span key={i} className={`w-3 h-3 rounded-full ${i < samples.length ? 'bg-[#ff3f9b]' : 'bg-white/20'}`} />
           ))}
         </div>
 
         {phase === 'result' && (
           ok ? (
-            <div className="bg-emerald-50 border-4 border-emerald-200 rounded-2xl px-4 py-3 w-full">
-              <div className="font-black text-emerald-600 text-lg">{ms >= 0 ? `${ms}ms 遅れて` : `${-ms}ms 早めに`} 届いています</div>
-              <div className="text-xs text-slate-500 mt-1">このぶんを補正します（ばらつき {Math.round(spread)}ms{spread > 120 ? '：大きいのでもう一度がおすすめ' : ''}）</div>
+            <div className="bg-emerald-900/70 border-2 border-emerald-400 rounded-2xl px-4 py-3 w-full">
+              <div className="font-black text-emerald-200 text-lg">{ms >= 0 ? `${ms}ms 遅れて` : `${-ms}ms 早めに`} 届いています</div>
+              <div className="text-xs text-white/85 mt-1">このぶんを補正します（ばらつき {Math.round(spread)}ms{spread > 120 ? '：大きいのでもう一度がおすすめ' : ''}）</div>
             </div>
           ) : (
-            <div className="bg-amber-50 border-4 border-amber-200 rounded-2xl px-4 py-3 w-full text-sm font-bold text-amber-700">
-              うまく聞き取れませんでした（{samples.length}回）。{input === 'mic' ? '「はんのうライン」を下げるか、大きめの声で。' : 'もう一度どうぞ。'}
+            <div className="bg-amber-900/70 border-2 border-amber-400 rounded-2xl px-4 py-3 w-full text-sm font-bold text-amber-100">
+              うまく聞き取れませんでした（{samples.length}回）。{input === 'mic' ? 'せっていの「反応する大きさ」を下げるか、大きめの声で。' : 'もう一度どうぞ。'}
             </div>
           )
         )}
 
         <div className="flex flex-col sm:flex-row gap-2 w-full">
           {phase !== 'run' && (
-            <button onClick={start} className="flex-1 py-3 rounded-full font-black text-white bg-pink-500 border-4 border-white shadow-lg hover:scale-[1.02] active:scale-95 transition-transform">
+            <button onClick={start} className="flex-1 py-3 rounded-full font-black text-white bg-[#ff3f9b] border-[3px] border-white shadow-lg hover:scale-[1.02] active:scale-95 transition-transform">
               {phase === 'idle' ? 'はじめる' : 'もう一度'}
             </button>
           )}
           {phase === 'result' && ok && (
-            <button onClick={() => onDone(median)} className="flex-1 py-3 rounded-full font-black text-slate-800 bg-yellow-300 border-4 border-white shadow-lg hover:scale-[1.02] active:scale-95 transition-transform">
+            <button onClick={() => onDone(median)} className="flex-1 py-3 rounded-full font-black text-[#1a1140] bg-[#ffd24a] border-[3px] border-white shadow-lg hover:scale-[1.02] active:scale-95 transition-transform">
               これで決定
             </button>
           )}
         </div>
         {phase !== 'run' && (
-          <button onClick={onCancel} className="text-xs font-bold text-slate-400 underline underline-offset-4">あとでやる（補正なしで遊ぶ）</button>
+          <button onClick={onCancel} className="text-xs font-bold text-white/75 underline underline-offset-4">あとでやる（補正なしで遊ぶ）</button>
         )}
       </div>
     </div>

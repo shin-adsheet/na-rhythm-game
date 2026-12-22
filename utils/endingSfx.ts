@@ -77,12 +77,14 @@ export function startEndingSfx(scene: EndingScene, durationMs: number, volume: n
       [0.3, 0.9, 1.5].forEach((s) => tone(sec(s), 0.12, 880, 880, 'square', 0.12));
       tone(sec(2.1), 0.4, 1320, 1320, 'square', 0.14);
       swell(sec(2.1), 0.8, 0.3, 'bandpass', 200, 1200);
-      noise(sec(2.9), D - 2.9, 0.45, 'bandpass', 300, 4000, 0.05, 0.6);
-      tone(sec(2.9), D - 2.9, 45, 70, 'sawtooth', 0.12, 0.2);
+      // 噴射は、宇宙に出る（D の 53%）まで。そのあとは静かになって、ステージに降りたら鐘
+      noise(sec(2.9), D * 0.53 - 2.7, 0.45, 'bandpass', 300, 4000, 0.05, 0.6);
+      tone(sec(2.9), D * 0.53 - 2.7, 45, 70, 'sawtooth', 0.12, 0.2);
+      smp('bell', at(0.73), 0.6, 1.2); smp('fanfare', at(0.75), 0.55);
       (['v3', 'v2', 'v1'] as SfxId[]).forEach((id, i) => smp(id, sec(0.3 + i * 0.6) + 0.05, 0.9));
       smp('v_go', sec(2.1), 0.9);
       smp('boom_low', sec(2.9), 0.6, 0.8);
-      for (let s = 2.9; s < D - 0.6; s += 1.0) smp('fire', sec(s), 0.8, 0.9 + Math.min(0.4, (s - 2.9) * 0.08));
+      for (let s = 2.9; s < D * 0.53; s += 0.5) smp('fire', sec(s), 0.8, 0.9 + (s - 2.9) * 0.16);
       break;
     }
     case 'fire': {

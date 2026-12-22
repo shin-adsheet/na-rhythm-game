@@ -47,7 +47,7 @@ const CommentStream: React.FC<Props> = ({ active, level, mood, sparse = false, a
         top: pickTop(),
         dur,
         size: sp ? 13 + Math.random() * 6 + lv * 6 : 16 + Math.random() * 10 + lv * 14,
-        color: m === 'burn' ? '#ef4444' : m === 'nu' ? '#7c3aed' : Math.random() < 0.15 + lv * 0.3 ? `hsl(${Math.floor(Math.random() * 360)} 80% 55%)` : '#334155',
+        color: m === 'burn' ? '#ff8a8a' : m === 'nu' ? '#dcc4ff' : Math.random() < 0.15 + lv * 0.3 ? `hsl(${Math.floor(Math.random() * 360)} 95% 80%)` : '#ffffff',
       };
       setItems((prev) => [...prev.slice(-(sp ? 5 + Math.round(lv * 5) : 10 + Math.round(lv * 18))), it]);
       window.setTimeout(() => setItems((prev) => prev.filter((x) => x.id !== id)), dur + 100);
@@ -64,7 +64,7 @@ const CommentStream: React.FC<Props> = ({ active, level, mood, sparse = false, a
         <div
           key={c.id}
           className="comment-fly absolute font-black whitespace-nowrap"
-          style={{ top: `${c.top}%`, left: '100%', fontSize: c.size, color: c.color, opacity: 0.55, WebkitTextStroke: '3px rgba(255,255,255,0.85)', paintOrder: 'stroke fill', ['--dur' as any]: `${c.dur}ms` }}
+          style={{ top: `${c.top}%`, left: '100%', fontSize: c.size, color: c.color, opacity: 0.8, WebkitTextStroke: '4px rgba(20,10,50,0.75)', paintOrder: 'stroke fill', ['--dur' as any]: `${c.dur}ms` }}
         >
           {c.text}
         </div>

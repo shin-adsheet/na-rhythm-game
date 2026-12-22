@@ -160,19 +160,21 @@ export const FortuneCard: React.FC<{ onClose: () => void; volume?: number }> = (
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // おみくじの紙：まん中に縦書きの結果、まわりに細いふち
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4" onClick={onClose}>
-      <div className="stamp-in w-full max-w-xs bg-white rounded-[2rem] border-8 border-pink-300 shadow-2xl p-5 text-center" onClick={(e) => e.stopPropagation()}>
-        <div className="text-xs font-black text-slate-400 tracking-widest">今日のな占い</div>
-        <div className={`mt-1 text-5xl font-black ${good ? 'text-pink-500' : 'text-slate-500'}`} style={{ WebkitTextStroke: '2px #fff', paintOrder: 'stroke fill' }}>{f.rank}</div>
-        <div className="mt-3 text-sm font-black text-slate-700 leading-relaxed">{f.message}</div>
-        <div className="mt-3 grid grid-cols-3 gap-1.5 text-[11px] font-bold">
-          {[['むずかしさ', f.diff], ['画面', f.screen], ['ラッキー', f.key]].map(([k, v]) => (
-            <div key={k} className="bg-pink-50 rounded-xl px-1 py-1.5"><div className="text-slate-400">{k}</div><div className="text-slate-700 font-black">{v}</div></div>
-          ))}
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-[#0c0722]/80 p-4" onClick={onClose}>
+      <div className="omikuji w-[min(320px,86vw)] bg-[#fffaf0] text-[#2a1626] rounded-md shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className={`m-2.5 border-2 ${good ? 'border-[#d6274a]' : 'border-[#4a4460]'} rounded-sm px-4 pt-3 pb-4 text-center`}>
+          <div className={`text-sm font-black tracking-[0.3em] pl-[0.3em] ${good ? 'text-[#d6274a]' : 'text-[#4a4460]'}`}>今日のな占い</div>
+          <div className="flex justify-center mt-2"><div className={`omikuji-rank font-black leading-none ${good ? 'text-[#d6274a]' : 'text-[#4a4460]'}`} style={{ writingMode: 'vertical-rl' }}>{f.rank}</div></div>
+          <div className={`mt-3 pt-3 border-t-2 border-dashed ${good ? 'border-[#d6274a]/40' : 'border-[#4a4460]/40'} text-[15px] font-black leading-relaxed min-h-[3.6em] flex items-center justify-center`} style={{ textWrap: 'balance' as any }}>{f.message}</div>
+          <dl className="mt-2 text-[13px] font-bold">
+            {[['むずかしさ', f.diff], ['画面', f.screen], ['押すもの', f.key]].map(([k, v]) => (
+              <div key={k} className="flex justify-between py-1 border-b border-[#2a1626]/15"><dt className="text-[#2a1626]/70">{k}</dt><dd className="font-black">{v}</dd></div>
+            ))}
+          </dl>
+          <button data-sfx="ui_close" onClick={onClose} className={`mt-4 w-full py-3 rounded-full ${good ? 'bg-[#d6274a]' : 'bg-[#4a4460]'} text-white font-black active:scale-95 transition-transform`}>とじる</button>
         </div>
-        <div className="mt-2 text-[10px] text-slate-400">結果は 1 日 1 回、日付で決まります</div>
-        <button data-sfx="ui_close" onClick={onClose} className="mt-3 w-full py-2.5 rounded-full bg-pink-500 text-white font-black border-4 border-white shadow">とじる</button>
       </div>
     </div>
   );

@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Ending } from '../types';
-import Shiashia3D, { ShiashiaMood } from './Shiashia3D';
+import Shiashia3D, { ShiashiaMood, HEADROOM_K } from './Shiashia3D';
+import { Flame } from './BurnFx';
 import Prop3D, { PropItem } from './Prop3D';
 import { RARITY_LABEL } from '../utils/naEffects';
 import { startEndingSfx, EndingSfx } from '../utils/endingSfx';
 import { requestShot, captureScene } from '../utils/shareShot';
+import { stageUrl, isPortrait } from '../utils/stages';
 
 interface Props {
   ending: Ending;
@@ -28,35 +30,37 @@ function useViewport() {
   return vp;
 }
 
-/** タイプライター：全行を順に表示する */
-function useTypewriter(lines: string[], onChar?: () => void, charMs = 55, lineGapMs = 500, startDelay = 900) {
+/**
+ * タイプライター：全行を順に表示する。
+ * 何文字目まで出すかは「始まってからの時間」で決める（重い端末でタイマーが遅れても、最後の行まで必ず出る）
+ */
+function useTypewriter(lines: string[], totalMs: number, onChar?: () => void, lineGapMs = 500, startDelay = 900) {
   const [shown, setShown] = useState<string[]>([]);
   const onCharRef = useRef(onChar);
   onCharRef.current = onChar;
   useEffect(() => {
-    let cancelled = false;
-    let line = 0, ch = 0;
-    const out: string[] = [];
-    const timer = { id: 0 as number };
-    const step = () => {
-      if (cancelled) return;
-      if (line >= lines.length) return;
-      const target = lines[line];
-      ch++;
-      out[line] = target.slice(0, ch);
-      setShown([...out]);
-      const c = target[ch - 1];
-      if (c && !/[\s　…。、・（）「」]/.test(c)) onCharRef.current?.();
-      if (ch >= target.length) {
-        line++; ch = 0;
-        timer.id = window.setTimeout(step, lineGapMs);
-      } else {
-        timer.id = window.setTimeout(step, charMs);
+    const all = lines.reduce((a, l) => a + l.length, 0);
+    // しめの一言が出る前（全体の 8 割）に読み終わる速さ。ゆっくりでも 1 文字 55ms まで
+    const charMs = Math.max(24, Math.min(55, (totalMs * 0.8 - startDelay - lineGapMs * (lines.length - 1)) / Math.max(1, all)));
+    const t0 = performance.now();
+    let count = -1;
+    const iv = window.setInterval(() => {
+      let t = performance.now() - t0 - startDelay, n = 0, last = '';
+      const out: string[] = [];
+      for (const l of lines) {
+        if (t < 0) break;
+        const k = Math.min(l.length, 1 + Math.floor(t / charMs));
+        out.push(l.slice(0, k)); n += k; last = l[k - 1] ?? '';
+        if (k < l.length) break;
+        t -= (l.length - 1) * charMs + lineGapMs;
       }
-    };
-    timer.id = window.setTimeout(step, startDelay);
-    return () => { cancelled = true; clearTimeout(timer.id); };
-  }, [lines, charMs, lineGapMs, startDelay]);
+      if (n === count) return;
+      count = n; setShown(out);
+      if (last && !/[\s　…。、・（）「」]/.test(last)) onCharRef.current?.();
+      if (n >= all) clearInterval(iv);
+    }, 28);
+    return () => clearInterval(iv);
+  }, [lines, totalMs, lineGapMs, startDelay]);
   return shown;
 }
 
@@ -96,17 +100,6 @@ const Crown: React.FC = () => (
     <circle cx="86" cy="22" r="4" fill="#fff" stroke="#b45309" strokeWidth="2" />
   </svg>
 );
-const Clock: React.FC<{ className?: string }> = ({ className = '' }) => (
-  <svg viewBox="0 0 100 100" className={`w-24 h-24 md:w-32 md:h-32 ${className}`} aria-hidden="true">
-    <circle cx="50" cy="50" r="44" fill="#fef3c7" stroke="#92400e" strokeWidth="6" />
-    <circle cx="50" cy="50" r="36" fill="none" stroke="#d97706" strokeWidth="2" strokeDasharray="2 7.4" />
-    <g className="clock-back" style={{ transformOrigin: '50px 50px' }}>
-      <path d="M50 50 L50 20" stroke="#92400e" strokeWidth="5" strokeLinecap="round" />
-      <path d="M50 50 L70 50" stroke="#92400e" strokeWidth="7" strokeLinecap="round" />
-    </g>
-    <circle cx="50" cy="50" r="4" fill="#92400e" />
-  </svg>
-);
 const Ufo: React.FC = () => (
   <svg viewBox="0 0 160 80" className="w-[150px] h-[75px] md:w-[200px] md:h-[100px]" aria-hidden="true">
     <ellipse cx="80" cy="34" rx="30" ry="22" fill="#a5f3fc" stroke="#0e7490" strokeWidth="4" />
@@ -115,167 +108,6 @@ const Ufo: React.FC = () => (
     {[-48, -24, 0, 24, 48].map((x) => <circle key={x} cx={80 + x} cy="58" r="5" fill="#fde047" stroke="#854d0e" strokeWidth="2" />)}
   </svg>
 );
-
-
-/* ---- しょぼいエンディング（10秒・30秒）の小道具：わざと安っぽく ---- */
-const Bulb: React.FC<{ on: boolean; w: number }> = ({ on, w }) => (
-  <div className="relative flex flex-col items-center" style={{ width: w }}>
-    <svg viewBox="0 0 100 140" style={{ width: w * 0.55, height: w * 0.77 }} className={on ? 'sway' : ''} aria-hidden="true">
-      <line x1="50" y1="0" x2="50" y2="48" stroke="#44403c" strokeWidth="3" />
-      {on && <circle cx="50" cy="96" r="46" fill="#fde047" opacity="0.3" className="bulb-flicker" />}
-      <rect x="40" y="46" width="20" height="18" rx="3" fill="#a8a29e" stroke="#57534e" strokeWidth="3" />
-      <path d="M50 62 C 20 68 18 110 38 126 L 62 126 C 82 110 80 68 50 62 Z" fill={on ? '#fef08a' : '#52525b'} stroke={on ? '#ca8a04' : '#27272a'} strokeWidth="4" className={on ? 'bulb-flicker' : ''} />
-      <path d="M41 104 l4.5 -9 l4.5 9 l4.5 -9 l4.5 9" stroke={on ? '#b45309' : '#18181b'} fill="none" strokeWidth="2.5" strokeLinejoin="round" />
-    </svg>
-    {/* 配信中のモニター：登録者グラフが急上昇（これで電力が足りなくなる） */}
-    <svg viewBox="0 0 80 56" style={{ width: w * 0.62, height: w * 0.43 }} className="-mt-1" aria-hidden="true">
-      <rect x="2" y="2" width="76" height="44" rx="4" fill={on ? '#0f172a' : '#18181b'} stroke="#475569" strokeWidth="3" />
-      {on && <>
-        <rect x="7" y="7" width="16" height="7" rx="2" fill="#dc2626" />
-        <text x="15" y="12.6" fontSize="5" fontWeight="900" fill="#fff" textAnchor="middle">LIVE</text>
-        <path d="M8 40 L22 37 L34 33 L46 28 L58 18 L72 6" fill="none" stroke="#4ade80" strokeWidth="3" strokeLinecap="round" />
-      </>}
-      <rect x="34" y="46" width="12" height="5" fill="#475569" /><rect x="24" y="50" width="32" height="4" rx="2" fill="#475569" />
-    </svg>
-    {!on && (
-      <>
-        <div className="absolute top-[30%] left-[58%] w-5 h-5 rounded-full bg-zinc-400/60 smoke-up" />
-        <div className="absolute top-[34%] left-[46%] w-4 h-4 rounded-full bg-zinc-400/50 smoke-up" style={{ animationDelay: '0.6s' }} />
-        <div className="absolute top-[8%] -right-1 text-yellow-200 font-black text-xl sm:text-2xl animate-impact">ポンッ</div>
-      </>
-    )}
-  </div>
-);
-
-const Kairanban: React.FC<{ w: number; hot: boolean }> = ({ w, hot }) => (
-  <svg viewBox="0 0 120 150" style={{ width: w, height: w * 1.25 }} className="drop-in drop-shadow-lg" aria-hidden="true">
-    <rect x="6" y="10" width="108" height="136" rx="6" fill="#a16207" stroke="#713f12" strokeWidth="3" />
-    <rect x="14" y="20" width="92" height="118" fill="#fffbeb" />
-    <rect x="42" y="4" width="36" height="16" rx="4" fill="#a1a1aa" stroke="#52525b" strokeWidth="2.5" />
-    <text x="60" y="38" fontSize="12" fontWeight="900" fill="#1c1917" textAnchor="middle">回覧板</text>
-    <line x1="22" y1="44" x2="98" y2="44" stroke="#d6d3d1" strokeWidth="1.5" />
-    <text x="20" y="60" fontSize="7.5" fill="#57534e" textLength="80" lengthAdjust="spacingAndGlyphs">・ゴミ出しの日が変わります</text>
-    <text x="20" y="76" fontSize="7.5" fill="#57534e" textLength="62" lengthAdjust="spacingAndGlyphs">・草むしり 日曜 8時</text>
-    <text x="20" y="92" fontSize="7.5" fill="#57534e" textLength="62" lengthAdjust="spacingAndGlyphs">・防犯灯の電球交換</text>
-    {hot && <rect x="17" y="100" width="86" height="15" fill="#fef08a" />}
-    <text x="20" y="111" fontSize="6" fill="#57534e" textLength="80" lengthAdjust="spacingAndGlyphs">・3丁目の配信者が話題</text>
-    <text x="96" y="132" fontSize="7" fill="#a8a29e" textAnchor="end">町内会</text>
-  </svg>
-);
-
-const Fridge: React.FC<{ w: number; praised: boolean }> = ({ w, praised }) => (
-  <div className="relative" style={{ width: w }}>
-    <svg viewBox="0 0 100 150" style={{ width: w * 0.8, height: w * 1.2 }} className="mx-auto block" aria-hidden="true">
-      <rect x="6" y="4" width="88" height="142" rx="10" fill="#f8fafc" stroke="#94a3b8" strokeWidth="3" />
-      <line x1="6" y1="52" x2="94" y2="52" stroke="#94a3b8" strokeWidth="3" />
-      <rect x="80" y="18" width="5" height="24" rx="2" fill="#cbd5e1" />
-      <rect x="80" y="64" width="5" height="34" rx="2" fill="#cbd5e1" />
-      {/* 貼られたスクショ */}
-      <g transform="rotate(-6 42 92)" className={praised ? 'drop-in' : ''} opacity={praised ? 1 : 0}>
-        <rect x="22" y="68" width="44" height="50" fill="#fff" stroke="#cbd5e1" strokeWidth="2" />
-        <rect x="26" y="72" width="36" height="24" fill="#fce7f3" />
-        <text x="44" y="89" fontSize="14" fontWeight="900" fill="#ec4899" textAnchor="middle">な</text>
-        <text x="44" y="108" fontSize="6.5" fontWeight="700" fill="#475569" textAnchor="middle">登録者 UP</text>
-        <circle cx="44" cy="68" r="5" fill="#ef4444" />
-      </g>
-    </svg>
-    {praised && (
-      <div className="absolute -top-2 left-0 bg-white border-[3px] border-slate-700 rounded-2xl px-2 py-1 text-xs sm:text-sm font-black text-slate-700 animate-impact whitespace-nowrap">
-        あら、上手ねえ
-        <svg viewBox="0 0 20 18" className="inline-block w-3.5 h-3.5 ml-1 -mt-0.5" aria-hidden="true"><path d="M10 17 L2 9 A4.5 4.5 0 0 1 10 3 A4.5 4.5 0 0 1 18 9 Z" fill="#f472b6" /></svg>
-      </div>
-    )}
-  </div>
-);
-
-const Poster: React.FC<{ w: number; sticker: boolean }> = ({ w, sticker }) => (
-  <div className="relative drop-in" style={{ width: w }}>
-    <svg viewBox="0 0 110 150" style={{ width: w, height: w * 1.36 }} aria-hidden="true">
-      <rect x="3" y="3" width="104" height="144" fill="#fff" stroke="#0369a1" strokeWidth="3" />
-      <rect x="3" y="3" width="104" height="26" fill="#0ea5e9" />
-      <text x="55" y="21" fontSize="11" fontWeight="900" fill="#fff" textAnchor="middle" textLength="88" lengthAdjust="spacingAndGlyphs">ようこそ な市へ</text>
-      {/* 予算のないゆるキャラ */}
-      <ellipse cx="55" cy="84" rx="30" ry="34" fill="#fde047" stroke="#a16207" strokeWidth="3" />
-      <circle cx="44" cy="72" r="3.5" fill="#1c1917" /><circle cx="67" cy="74" r="2.5" fill="#1c1917" />
-      <path d="M47 84 Q55 90 63 84" stroke="#1c1917" strokeWidth="2" fill="none" />
-      <text x="55" y="108" fontSize="15" fontWeight="900" fill="#a16207" textAnchor="middle">な</text>
-      <path d="M28 76 L16 66 M82 80 L95 72" stroke="#a16207" strokeWidth="3" strokeLinecap="round" />
-      <text x="55" y="136" fontSize="7.5" fontWeight="700" fill="#0369a1" textAnchor="middle" textLength="70" lengthAdjust="spacingAndGlyphs">観光大使（非公式）</text>
-    </svg>
-    {sticker && (
-      <div className="absolute -bottom-2 -right-2 w-14 h-14 rounded-full bg-red-500 border-[3px] border-white text-white font-black text-[10px] leading-tight flex items-center justify-center text-center rotate-12 animate-impact shadow">予算<br />3万円</div>
-    )}
-  </div>
-);
-
-const TrashFire: React.FC<{ w: number; out: boolean }> = ({ w, out }) => (
-  <div className="relative flex flex-col items-center" style={{ width: w }}>
-    <div className="relative" style={{ width: w * 0.5, height: w * 0.42 }}>
-      {!out ? (
-        <svg viewBox="0 0 40 40" className="absolute inset-0 w-full h-full ci-flame" style={{ transformOrigin: 'bottom center' }} aria-hidden="true">
-          <path d="M20 40 C 6 40 6 26 14 18 C 14 26 18 26 18 22 C 18 14 22 8 26 2 C 26 12 34 18 34 28 C 34 36 28 40 20 40 Z" fill="#fb923c" />
-          <path d="M20 40 C 13 40 13 32 17 28 C 18 32 21 32 21 29 C 21 25 24 22 26 20 C 27 26 29 30 28 34 C 27 38 24 40 20 40 Z" fill="#fde047" />
-        </svg>
-      ) : (
-        <>
-          <div className="absolute bottom-0 left-[40%] w-5 h-5 rounded-full bg-stone-400/70 smoke-up" />
-          <div className="absolute bottom-0 left-[52%] w-4 h-4 rounded-full bg-stone-400/60 smoke-up" style={{ animationDelay: '0.5s' }} />
-        </>
-      )}
-    </div>
-    <svg viewBox="0 0 60 70" style={{ width: w * 0.55, height: w * 0.64 }} aria-hidden="true">
-      <ellipse cx="30" cy="8" rx="26" ry="6" fill="#57534e" />
-      <path d="M4 8 L10 66 L50 66 L56 8 Z" fill="#78716c" stroke="#44403c" strokeWidth="3" strokeLinejoin="round" />
-      {[18, 30, 42].map((x) => <line key={x} x1={x} y1="16" x2={x} y2="58" stroke="#57534e" strokeWidth="2" />)}
-    </svg>
-    <div className="mt-1 text-[11px] sm:text-xs font-black text-stone-600 bg-white/80 px-2 py-0.5 rounded">{out ? '鎮火' : '炎上（小）'}</div>
-  </div>
-);
-
-const AlarmClock: React.FC<{ w: number; ringing: boolean; slapped: boolean }> = ({ w, ringing, slapped }) => (
-  <div className="relative flex flex-col items-center" style={{ width: w }}>
-    <svg viewBox="0 0 100 100" style={{ width: w * 0.62, height: w * 0.62 }} className={ringing ? 'ring-shake' : ''} aria-hidden="true">
-      <circle cx="24" cy="20" r="13" fill="#ef4444" stroke="#7f1d1d" strokeWidth="3" />
-      <circle cx="76" cy="20" r="13" fill="#ef4444" stroke="#7f1d1d" strokeWidth="3" />
-      <circle cx="50" cy="56" r="38" fill="#fff" stroke="#b91c1c" strokeWidth="6" />
-      <path d="M50 56 L50 32" stroke="#1c1917" strokeWidth="4" strokeLinecap="round" />
-      <path d="M50 56 L64 64" stroke="#1c1917" strokeWidth="5" strokeLinecap="round" />
-      <path d="M24 92 L18 99 M76 92 L82 99" stroke="#7f1d1d" strokeWidth="5" strokeLinecap="round" />
-    </svg>
-    {ringing && <div className="absolute -top-1 -right-1 text-red-500 font-black text-sm sm:text-base">ピピピ</div>}
-    {slapped && <div className="absolute top-1/4 left-1/2 -translate-x-1/2"><div className="text-slate-700 font-black text-2xl sm:text-3xl animate-impact">バシッ</div></div>}
-    {!ringing && <div className="zzz absolute top-0 right-[10%] text-2xl text-indigo-400 font-black">z</div>}
-  </div>
-);
-
-const Phone: React.FC<{ w: number; self: boolean }> = ({ w, self }) => (
-  <div className="relative" style={{ width: w }}>
-    <svg viewBox="0 0 70 120" style={{ width: w * 0.62, height: w * 1.06 }} className="mx-auto block" aria-hidden="true">
-      <rect x="3" y="3" width="64" height="114" rx="10" fill="#18181b" stroke="#52525b" strokeWidth="3" />
-      <rect x="8" y="14" width="54" height="90" rx="3" fill="#27272a" />
-      <rect x="12" y="20" width="22" height="9" rx="2" fill="#dc2626" />
-      <text x="23" y="27" fontSize="6.5" fontWeight="900" fill="#fff" textAnchor="middle">LIVE</text>
-      <text x="35" y="58" fontSize="7" fill="#a1a1aa" textAnchor="middle">視聴者</text>
-      <text x="35" y="80" fontSize="20" fontWeight="900" fill="#fafafa" textAnchor="middle">1</text>
-      {self && <text x="35" y="95" fontSize="7" fontWeight="700" fill="#fbbf24" textAnchor="middle">（自分）</text>}
-    </svg>
-  </div>
-);
-
-const AlmostBar: React.FC<{ w: number; p: number; buzzer: boolean }> = ({ w, p, buzzer }) => {
-  const fill = Math.min(1, p / 0.5) * 0.93;
-  return (
-    <div className="relative bg-white rounded-xl border-[3px] border-slate-300 p-2 shadow" style={{ width: w }}>
-      <div className="flex justify-between text-[10px] sm:text-xs font-black text-slate-500"><span>ノルマ</span><span>{Math.round(fill * 100)}%</span></div>
-      <div className="mt-1 h-4 rounded-full bg-slate-100 border border-slate-200 overflow-hidden relative">
-        <div className="h-full bg-pink-400" style={{ width: `${fill * 100}%` }} />
-        <div className="absolute right-0 top-0 bottom-0 w-0.5 bg-red-500" />
-      </div>
-      <div className="mt-1 text-[10px] sm:text-xs font-bold text-slate-400 text-right">あと少し</div>
-      {buzzer && <div className="absolute -top-5 left-1/2 -translate-x-1/2"><div className="animate-impact bg-red-500 text-white font-black text-base sm:text-lg px-3 py-0.5 rounded-lg -rotate-6 whitespace-nowrap">ブブー</div></div>}
-    </div>
-  );
-};
 
 
 /* ---- 突拍子のないエンディング用の小道具 ---- */
@@ -287,12 +119,6 @@ const MiniUfo: React.FC<{ w: number; sign?: boolean }> = ({ w, sign }) => (
     {sign && <text x="50" y="25" fontSize="14" fontWeight="900" fill="#be185d" textAnchor="middle">な</text>}
   </svg>
 );
-const City: React.FC = () => (
-  <svg viewBox="0 0 400 100" preserveAspectRatio="none" className="w-full h-full" aria-hidden="true">
-    <path d="M0 100 L0 60 L20 60 L20 40 L45 40 L45 70 L60 70 L60 25 L85 25 L85 55 L100 55 L100 35 L118 35 L118 15 L135 15 L135 50 L155 50 L155 30 L180 30 L180 62 L195 62 L195 20 L222 20 L222 45 L240 45 L240 58 L262 58 L262 28 L285 28 L285 52 L300 52 L300 38 L322 38 L322 65 L340 65 L340 22 L362 22 L362 48 L380 48 L380 58 L400 58 L400 100 Z" fill="#0f172a" />
-    {Array.from({ length: 40 }).map((_, i) => <rect key={i} x={(i * 37) % 390 + 5} y={30 + ((i * 53) % 60)} width="4" height="5" fill="#fde68a" opacity={(i * 7) % 3 ? 0.8 : 0.25} />)}
-  </svg>
-);
 const Dove: React.FC<{ w: number }> = ({ w }) => (
   <svg viewBox="0 0 60 40" style={{ width: w, height: w * 0.66 }} aria-hidden="true">
     <path d="M8 24 Q20 14 34 20 L50 12 L46 22 Q52 26 44 30 Q30 36 16 30 Z" fill="#fff" stroke="#94a3b8" strokeWidth="2" strokeLinejoin="round" />
@@ -301,35 +127,12 @@ const Dove: React.FC<{ w: number }> = ({ w }) => (
     <path d="M6 24 L2 26 L7 26" fill="#fbbf24" />
   </svg>
 );
-const Cabinet: React.FC<{ kind: number; w: number; hue: number }> = ({ kind, w, hue }) => {
-  const scr = (() => {
-    switch (kind % 6) {
-      case 0: return <>{[0, 1, 2, 3, 4].map((i) => <rect key={i} x={14 + i * 7} y={12 + ((i * 13) % 20)} width="6" height="3" fill="#7dd3fc" />)}<rect x="12" y="38" width="38" height="2" fill="#ef4444" /></>;
-      case 1: return <><circle cx="31" cy="27" r="14" fill="none" stroke="#fff" strokeWidth="2" /><circle cx="31" cy="27" r="4" fill="#f472b6" />{[0, 1, 2].map((i) => <circle key={i} cx={31 + Math.cos(i * 2.1) * 9} cy={27 + Math.sin(i * 2.1) * 9} r="2" fill="#7dd3fc" />)}</>;
-      case 2: return <>{Array.from({ length: 16 }).map((_, i) => <rect key={i} x={15 + (i % 4) * 8} y={11 + Math.floor(i / 4) * 8} width="6" height="6" rx="1" fill={i === 5 || i === 10 ? '#f472b6' : '#334155'} />)}</>;
-      case 3: return <><path d="M31 10 L20 42 L42 42 Z" fill="#312e81" stroke="#67e8f9" strokeWidth="1.5" /><rect x="26" y="30" width="6" height="3" fill="#f0abfc" /></>;
-      case 4: return <><rect x="10" y="22" width="42" height="12" fill="#292524" /><circle cx="17" cy="28" r="5" fill="#fef3c7" />{[28, 38, 46].map((x, i) => <circle key={x} cx={x} cy="28" r={i % 2 ? 3 : 4} fill={i % 2 ? '#3b82f6' : '#ef4444'} />)}</>;
-      default: return <>{[0, 1, 2, 3].map((i) => <path key={i} d={`M${16 + i * 9} 14 l4 5 h-2.5 v5 h-3 v-5 h-2.5 Z`} fill="#cbd5e1" />)}<path d="M25 34 l4 5 h-2.5 v5 h-3 v-5 h-2.5 Z" fill="#f43f5e" /></>;
-    }
-  })();
-  return (
-    <svg viewBox="0 0 62 110" style={{ width: w, height: w * 1.77 }} aria-hidden="true">
-      <rect x="4" y="2" width="54" height="14" rx="3" fill={`hsl(${hue} 90% 60%)`} className="twinkle" style={{ ['--dur' as any]: `${0.8 + (kind % 3) * 0.3}s` }} />
-      <path d="M2 16 L60 16 L60 60 L54 68 L54 108 L8 108 L8 68 L2 60 Z" fill="#1e1b4b" stroke={`hsl(${hue} 90% 60%)`} strokeWidth="2.5" strokeLinejoin="round" />
-      <rect x="8" y="8" width="46" height="40" rx="3" fill="#0b1020" transform="translate(0 12)" />
-      <g transform="translate(0 12)">{scr}</g>
-      <rect x="10" y="66" width="42" height="8" rx="2" fill="#334155" />
-      {[16, 26, 36, 46].map((x, i) => <circle key={x} cx={x} cy="70" r="2.6" fill={`hsl(${(hue + i * 60) % 360} 90% 65%)`} />)}
-    </svg>
-  );
-};
-
 /**
  * エンディングの 3D 小物（Kenney の CC0 フリー素材の家具・食べ物と、3D のねこ）。
  * 単位はしあしあと同じ（しあしあの背が 800 くらい）。E はスマホでも画面に入る横の位置
  */
 function endingProps(scene: string, p: number, E: number): PropItem[] | null {
-  const dim: [number, number, number] = [0.42, 0.47, 0.78], dull: [number, number, number] = [0.7, 0.72, 0.84];
+  const dull: [number, number, number] = [0.7, 0.72, 0.84];
   switch (scene) {
     case 'cat': {
       const lx = -E * 0.6;
@@ -340,51 +143,62 @@ function endingProps(scene: string, p: number, E: number): PropItem[] | null {
     }
     case 'bottom': return [
       { id: 'box', model: 'cardboardBoxOpen', x: E * 0.85, z: 20, rot: -15, S: 1300, tint: dull },
-      { id: 'trash', model: 'trashcan', x: -E * 0.85, z: -40, S: 1050, tint: dull, anim: p > 0.6 ? 'wobble' : 'none' },
       ...(p > 0.45 ? [{ id: 'cat', model: 'cat', x: E * 0.85, y: 10, z: 60, catMode: 'sit' as const }] : []),
     ];
-    case 'sleep': return [
-      { id: 'bed', model: 'bedSingle', x: -E * 0.95, z: -320, rot: 90, S: 800, tint: dim },
-      { id: 'tbl', model: 'sideTable', x: E * 0.85, z: -60, S: 800, tint: dim },
-      { id: 'lamp', model: 'lampRoundTable', x: E * 0.85, y: 0.38 * 800, z: -40, S: 900, pal: { lamp: '#fff3b0' }, tint: [0.75, 0.75, 0.9] },
-    ];
-    case 'snooze': return [{ id: 'bed', model: 'bedSingle', x: E * 0.95, z: -340, rot: -90, S: 760 }];
-    case 'self': return [
-      { id: 'sofa', model: 'loungeSofa', x: -E * 0.2, z: -560, S: 900, tint: [0.38, 0.38, 0.46] },
-      { id: 'tv', model: 'televisionVintage', x: E * 0.85, z: -60, rot: -25, S: 900, tint: [0.55, 0.55, 0.66] },
-    ];
+    case 'sleep': return null;
     case 'lucky': return [
-      { id: 'tbl', model: 'sideTable', x: E * 0.85, z: -20, S: 900 },
-      ...(p > 0.28 ? [{ id: 'cake', model: 'cake', x: E * 0.85, y: 0.38 * 900, z: -20, S: 640, anim: 'drop' as const }] : []),
-      ...(p > 0.4 ? [{ id: 'cup1', model: 'cupcake', x: -E * 0.8, z: 40, S: 700, anim: 'drop' as const }] : []),
-      ...(p > 0.52 ? [{ id: 'cup2', model: 'donutSprinkles', x: -E * 0.5, z: 120, S: 900, anim: 'drop' as const }] : []),
-    ];
-    case 'legend': return [
-      { id: 'shelf', model: 'bookcaseOpen', x: -E * 0.9, z: -180, S: 900 },
-      ...[0, 1, 2, 3].filter((i) => p > 0.22 + i * 0.12).map((i) => ({ id: 'bk' + i, model: 'books', x: E * 0.66 + (i % 2 ? 14 : -10), y: i * 92, z: 0, rot: i * 23 - 20, S: 1000, anim: 'drop' as const })),
-    ];
-    case 'mom': return [
-      { id: 'bar', model: 'kitchenBar', x: E * 0.9, z: -120, S: 900 },
-      { id: 'coffee', model: 'kitchenCoffeeMachine', x: E * 0.9, y: 0.42 * 900, z: -120, S: 900 },
-    ];
-    case 'silent': return [
-      { id: 'spL', model: 'speaker', x: -E * 0.88, z: -60, S: 900, tint: [0.5, 0.5, 0.56] },
-      { id: 'spR', model: 'speaker', x: E * 0.88, z: -60, rot: 180, S: 900, tint: [0.5, 0.5, 0.56] },
-    ];
-    case 'peace': return [
-      { id: 'pl1', model: 'pottedPlant', x: -E * 0.85, z: -40, S: 1050, anim: 'wobble' },
-      { id: 'pl2', model: 'plantSmall1', x: E * 0.8, z: 20, S: 1500, anim: 'wobble' },
+      { id: 'tbl', model: 'sideTable', x: E * 0.78, z: -20, S: 620 },
+      ...(p > 0.28 ? [{ id: 'cake', model: 'cake', x: E * 0.78, y: 0.38 * 620, z: -20, S: 420, anim: 'drop' as const }] : []),
+      ...(p > 0.4 ? [{ id: 'cup1', model: 'cupcake', x: -E * 0.72, z: 40, S: 520, anim: 'drop' as const }] : []),
+      ...(p > 0.52 ? [{ id: 'cup2', model: 'donutSprinkles', x: -E * 0.45, z: 160, S: 620, anim: 'drop' as const }] : []),
     ];
   }
   return null;
 }
 
+/**
+ * シーンごとの背景の絵（Blender で作って焼いたもの。public/stage）と、その上にかける色。
+ * 同じ絵でも、時間（p）と色で場面を変える
+ */
+interface Back { id: string; tint?: string; filter?: string }
+function backOf(scene: string, p: number): Back | null {
+  switch (scene) {
+    case 'explode': return p > 0.55 ? { id: 'city', tint: 'linear-gradient(180deg, rgba(255,120,20,0.45), rgba(255,60,10,0.6))' } : { id: 'city' };
+    case 'rocket': return { id: p < 0.53 ? 'city' : 's5' };
+    case 'fire': return { id: 's3', tint: 'linear-gradient(180deg, rgba(60,4,10,0.55) 0%, rgba(150,16,10,0.45) 55%, rgba(255,90,10,0.55) 100%)' };
+    case 'lucky': return { id: 's4', tint: 'linear-gradient(180deg, rgba(190,40,160,0.42), rgba(255,120,190,0.3))' };
+    case 'legend': return { id: 's4', tint: 'linear-gradient(180deg, rgba(120,70,0,0.35), rgba(255,190,40,0.34))' };
+    case 'nafy': return { id: 'nafy' };
+    case 'god': return { id: 'heaven' };
+    case 'bottom': return { id: 'alley' };
+    case 'cat': return { id: 's0' };
+    case 'sleep': return { id: 's0', tint: 'rgba(8,10,46,0.62)' };
+    case 'glitch': return { id: 's3', filter: `hue-rotate(${Math.floor(p * 24) * 67}deg) contrast(1.3) saturate(1.6)`, tint: 'rgba(0,0,0,0.35)' };
+    case 'timeloop': return { id: 'clock' };
+    case 'mirror': return { id: 'mirror' };
+    case 'alien': return p > 0.78 ? { id: 's5' } : { id: 'citynight', tint: p > 0.35 ? 'rgba(60,160,40,0.12)' : undefined };
+    case 'invasion': return { id: 'citynight', tint: p > 0.62 ? 'rgba(120,255,120,0.12)' : undefined };
+    case 'cutoff': return { id: 's0', tint: 'rgba(4,3,16,0.66)', filter: 'saturate(0.45)' };
+    case 'silent': return { id: 's0', tint: 'rgba(2,2,8,0.7)', filter: 'saturate(0.2)' };
+    case 'dictator': return { id: 'palace' };
+    case 'ban': return { id: 's1', tint: 'rgba(90,0,8,0.6)', filter: 'grayscale(0.8)' };
+    case 'meteor': return p > 0.66 ? { id: 'city', tint: 'rgba(84,72,66,0.72)', filter: 'grayscale(0.5)' } : p > 0.42 ? { id: 'city', tint: 'linear-gradient(180deg, rgba(150,10,20,0.62), rgba(255,110,20,0.5))' } : { id: 'city', tint: 'linear-gradient(180deg, rgba(40,20,80,0.45), rgba(255,130,90,0.25))' };
+    case 'peace': return { id: 'park' };
+    case 'arcade': return { id: 'arcade' };
+  }
+  return null;
+}
+/** シェア画像を撮る時間（進み具合 0〜1）。書いてない場面は 0.68。いちばん絵になる瞬間に合わせる */
+/** 横長の画面でのセリフの高さ（%）。上に札や UFO がある場面は、その下から */
+const WIDE_TOP: Record<string, number> = { bottom: 23, cutoff: 23, silent: 22, arcade: 23, lucky: 26, alien: 25, invasion: 25, ban: 35 };
+const CAP_AT: Record<string, number> = { god: 0.52, alien: 0.46, explode: 0.58, meteor: 0.56, cat: 0.6, rocket: 0.86 };
+export const endingArt = (scene: string) => backOf(scene, 0)?.id ?? 's0';
+
 const EndingScene: React.FC<Props> = ({ ending, isNew, onDone, volume = 0.6, audioCtx = null, notFull = false }) => {
   const [elapsed, setElapsed] = useState(0);
   const sfxRef = useRef<EndingSfx | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
-  // しょぼいエンディングは短いので、文字も速めに出す
-  const lines = useTypewriter(ending.lines, () => sfxRef.current?.blip(), ending.short ? 45 : 55, ending.short ? 380 : 500, ending.short ? 600 : 900);
+  const lines = useTypewriter(ending.lines, ending.durationMs, () => sfxRef.current?.blip());
   const progress = Math.min(1, elapsed / ending.durationMs);
   const { w: vw, h: vh } = useViewport();
 
@@ -395,19 +209,18 @@ const EndingScene: React.FC<Props> = ({ ending, isNew, onDone, volume = 0.6, aud
     const snap = setTimeout(() => requestShot('ending'), Math.min(4200, Math.max(1600, ending.durationMs * 0.45)));   // シェア画像用の名場面
     // シェア画像用に、エンディング画面そのものを撮る（途中で飛ばされてもいいように 2 回。あとの方を使う）
     const cap = (k: number, lo: number, hi: number) => setTimeout(() => { if (rootRef.current) captureScene(rootRef.current); }, Math.min(hi, Math.max(lo, ending.durationMs * k)));
-    const cap1 = cap(0.32, 1800, 3200), cap2 = cap(0.68, 3600, 8000);
+    const cap1 = cap(0.32, 1800, 3200), cap2 = cap(CAP_AT[ending.scene] ?? 0.68, 3400, 9000);
     sfxRef.current = startEndingSfx(ending.scene, ending.durationMs, volume, audioCtx);
     return () => { clearInterval(iv); clearTimeout(done); clearTimeout(snap); clearTimeout(cap1); clearTimeout(cap2); sfxRef.current?.stop(); sfxRef.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ending.id]);
 
   // スマホでも重ならない大きさ
-  const charSize = Math.round(Math.min(300, vw * 0.72, vh * 0.36));
-  const mirrorSize = Math.round(Math.min(300, vw * 0.47, vh * 0.34));
-  const smallChar = Math.round(Math.min(230, vw * 0.5, vh * 0.3));
-  const propW = Math.round(Math.min(200, vw * 0.4, vh * 0.26));
+  const wideView = vw > vh * 1.1;      // PC など横長の画面では、高さに合わせて大きく見せる
+  const charSize = Math.round(wideView ? Math.min(460, vh * 0.47) : Math.min(300, vw * 0.72, vh * 0.36));
+  const mirrorSize = Math.round(wideView ? Math.min(440, vw * 0.4, vh * 0.45) : Math.min(300, vw * 0.47, vh * 0.34));
   // 3D 小物の帯：しあしあと同じ大きさ（1 単位＝U px）。E＝画面の端より少し内側の位置
-  const stripH = ending.short ? smallChar : charSize;
+  const stripH = charSize;
   const U = stripH / 879;
   const propE = Math.min(520, vw / 2 / U - 120);
 
@@ -417,19 +230,15 @@ const EndingScene: React.FC<Props> = ({ ending, isNew, onDone, volume = 0.6, aud
   let charClass = '';
   let charStyle: React.CSSProperties = {};
   let extra: React.ReactNode = null;
-  let prop: React.ReactNode = null;      // しょぼいエンディングの小道具（キャラの横）
-  let textColor = 'text-white';
   let wrapperClass = '';
   let linesTop = 'top-[25%] md:top-[30%]';
-  let linesW = 'w-[92%]';
-  let linesPanel = '';   // 背景がうるさいときに、セリフの後ろに敷く
 
   switch (ending.scene) {
     case 'explode': {
       const boom = progress > 0.55;
       bg = boom ? 'bg-orange-100' : 'bg-gradient-to-b from-pink-100 to-white';
       mood = boom ? 'fly' : 'dance';
-      textColor = 'text-slate-800';
+      if (boom) charStyle = { transform: `translateY(-${((progress - 0.55) * 300).toFixed(1)}vh)`, transition: 'transform 0.1s linear' };
       wrapperClass = boom ? 'shake-hard' : '';
       extra = (
         <>
@@ -449,14 +258,25 @@ const EndingScene: React.FC<Props> = ({ ending, isNew, onDone, volume = 0.6, aud
     }
     case 'rocket': {
       bg = 'bg-gradient-to-b from-slate-950 via-indigo-950 to-slate-800';
-      mood = 'celebrate';
-      charClass = 'rocket-up';
-      extra = (
-        <>
-          <Stars count={90} />
-          <div className="absolute bottom-0 left-0 w-full h-1/4 bg-gradient-to-t from-sky-500/40 to-transparent rounded-t-[100%]" />
-        </>
-      );
+      // 地上から飛び立つ → 宇宙ステージへ、上からふわっと降りてくる → 「な！」
+      const k = Math.max(0, (progress - 0.387) / 0.125);      // 0.387＝音の「GO」のあと、噴射が始まる所
+      if (progress < 0.53) {
+        mood = k > 0 ? 'celebrate' : 'dance';
+        charStyle = { transform: `translateY(${(-k * k * 120).toFixed(1)}vh)`, transition: 'transform 0.1s linear' };
+        extra = progress > 0.27 ? (
+          <div className="absolute inset-x-0 bottom-0 h-[34%] pointer-events-none" style={{ opacity: Math.min(1, (progress - 0.27) * 10) * Math.max(0.35, 1 - Math.max(0, k - 1)) }}>
+            {Array.from({ length: 13 }).map((_, i) => {
+              const r = 7 + ((i * 29) % 9), sp = (i - 6) * (3.4 + k * 3.6);
+              return <div key={i} className="absolute rounded-full" style={{ left: `calc(50% + ${sp}vmin - ${r}vmin)`, bottom: `${((i * 17) % 7) - 6}vmin`, width: `${r * 2}vmin`, height: `${r * 2}vmin`, background: i % 3 ? '#ffffff' : '#ffe1b8', opacity: 0.92, transform: `scale(${(0.5 + Math.min(1.2, k) * 0.7).toFixed(2)})`, transition: 'transform 0.15s linear, left 0.15s linear' }} />;
+            })}
+          </div>
+        ) : null;
+      } else {
+        const d = Math.min(1, (progress - 0.53) / 0.2), e = 1 - (1 - d) ** 3;
+        mood = d < 1 ? 'ascend' : 'celebrate';
+        charStyle = { transform: `translateY(${(-(1 - e) * 78).toFixed(1)}vh)`, transition: 'transform 0.1s linear' };
+        extra = <Stars count={26} />;
+      }
       break;
     }
     case 'fire': {
@@ -465,9 +285,8 @@ const EndingScene: React.FC<Props> = ({ ending, isNew, onDone, volume = 0.6, aud
       const comments = ['うるさい', 'な？', '好き', 'やめろ', '最高', 'な', '通報した', 'ななな', '登録した', '草', 'なんで', '神'];
       extra = (
         <>
-          {Array.from({ length: 14 }).map((_, i) => (
-            <div key={i} className="absolute bottom-0 flame rounded-t-full bg-gradient-to-t from-orange-500 via-yellow-400 to-transparent opacity-80"
-              style={{ left: `${i * 7.5}%`, width: '12%', height: `${20 + ((i * 37) % 25)}%`, animationDelay: `${i * 0.07}s` }} />
+          {Array.from({ length: 15 }).map((_, i) => (
+            <Flame key={i} x={-8 + i * 7.4} s={20 + ((i * 37) % 11)} d={-(i % 7) * 0.13} c1={i % 3 ? '#ff6a1a' : '#e02b14'} c2={i % 2 ? '#ffd24a' : '#ffb02e'} loop />
           ))}
           {comments.map((c, i) => (
             <div key={i} className="absolute right-[-30%] comment-fly text-white font-bold text-lg sm:text-xl md:text-3xl drop-shadow"
@@ -483,9 +302,7 @@ const EndingScene: React.FC<Props> = ({ ending, isNew, onDone, volume = 0.6, aud
       // 切り抜きがバズる：再生回数がぐんぐん回って、コメントとハートが流れる
       bg = 'bg-gradient-to-b from-fuchsia-300 via-pink-200 to-amber-100';
       mood = progress > 0.45 ? 'celebrate' : 'dance';
-      textColor = 'text-fuchsia-950';
       linesTop = 'top-[30%] md:top-[32%]';
-      linesPanel = 'bg-white/55 rounded-3xl px-3 py-2';
       const k = Math.min(1, progress / 0.55), views = Math.floor(10_000_000 * (k * k * (3 - 2 * k)));
       const COMS = ['この子だれ？', 'かわいい', '名前なに？', '「な」って何', '切り抜き助かる', '登録した', 'トレンド入りしてて草', 'な', '何回も見てる', '配信まだ？'];
       extra = (
@@ -517,13 +334,12 @@ const EndingScene: React.FC<Props> = ({ ending, isNew, onDone, volume = 0.6, aud
     case 'legend': {
       bg = 'bg-gradient-to-b from-amber-200 via-yellow-100 to-white';
       mood = 'celebrate';
-      textColor = 'text-amber-900';
       linesTop = 'top-[27%] md:top-[30%]';
       extra = (
         <>
           <Confetti count={90} colors={['#fbbf24', '#f59e0b', '#fff', '#fde68a']} />
           <div className="absolute inset-0 bg-[conic-gradient(from_0deg,rgba(255,255,255,0)_0deg,rgba(255,255,255,0.6)_20deg,rgba(255,255,255,0)_40deg)] animate-[spin_6s_linear_infinite] opacity-60" />
-          <div className="absolute top-[14%] md:top-[12%] left-0 right-0 flex justify-center"><div className="animate-bounce drop-shadow-xl"><Crown /></div></div>
+          <div className="absolute left-0 right-0 flex justify-center" style={{ bottom: `calc(6% + ${Math.round(charSize * 1.04)}px)` }}><div className="animate-bounce"><Crown /></div></div>
         </>
       );
       break;
@@ -532,22 +348,21 @@ const EndingScene: React.FC<Props> = ({ ending, isNew, onDone, volume = 0.6, aud
       bg = 'bg-pink-500';
       mood = 'spin';
       extra = (
-        <div className="absolute inset-0 grid grid-cols-8 md:grid-cols-12 gap-1 p-2 opacity-40">
-          {Array.from({ length: 96 }).map((_, i) => (
-            <div key={i} className="text-white text-2xl sm:text-3xl font-black text-center animate-pulse" style={{ animationDelay: `${(i % 7) * 0.13}s` }}>な</div>
+        <>
+          {Array.from({ length: 14 }).map((_, i) => (
+            <div key={i} className="absolute text-white font-black animate-pulse" style={{ left: `${(i * 37) % 92}%`, top: `${8 + ((i * 53) % 60)}%`, fontSize: 26 + (i % 4) * 14, WebkitTextStroke: '8px #ff3f9b', paintOrder: 'stroke fill', animationDelay: `${(i % 7) * 0.13}s` }}>な</div>
           ))}
-        </div>
+        </>
       );
       break;
     }
     case 'god': {
       bg = 'bg-gradient-to-b from-sky-200 via-white to-amber-100';
-      mood = progress > 0.4 ? 'fly' : 'celebrate';
-      textColor = 'text-slate-700';
+      mood = progress > 0.4 ? 'ascend' : 'celebrate';
+      if (progress > 0.4) charStyle = { transform: `translateY(-${((progress - 0.4) * (wideView ? 14 : 26)).toFixed(1)}vh)`, transition: 'transform 0.1s linear' };
       extra = (
         <>
-          <div className="halo absolute top-[18%] left-1/2 w-[70vmin] h-[70vmin] rounded-full blur-2xl" style={{ background: 'radial-gradient(circle, #fef08a 0%, #fbcfe8 50%, transparent 75%)' }} />
-          <div className="absolute inset-0 bg-[conic-gradient(from_0deg,rgba(255,255,255,0)_0deg,rgba(253,224,71,0.5)_15deg,rgba(255,255,255,0)_30deg)] animate-[spin_8s_linear_infinite]" />
+          <div className="absolute top-[26%] left-1/2 -translate-x-1/2 w-[90vmin] h-[90vmin] rounded-full" style={{ background: 'radial-gradient(circle, rgba(255,240,190,0.85) 0%, rgba(255,220,170,0.35) 40%, rgba(255,220,170,0) 70%)', opacity: Math.min(1, progress * 1.8) }} />
           <Confetti count={40} colors={['#fff', '#fde68a', '#fbcfe8']} />
         </>
       );
@@ -569,7 +384,6 @@ const EndingScene: React.FC<Props> = ({ ending, isNew, onDone, volume = 0.6, aud
     case 'cat': {
       bg = 'bg-gradient-to-b from-sky-100 to-white';
       mood = progress > 0.45 ? 'shock' : 'dance';
-      textColor = 'text-slate-800';
       // 3D のねこがノートパソコンに乗って「な」と打つ（ねこは endingProps）
       extra = progress > 0.4 && progress < 0.78 ? (
         <div className="absolute z-10 -translate-x-1/2" style={{ left: vw / 2 - propE * 0.6 * U, bottom: `calc(6% + ${Math.round(330 * U)}px)` }}>
@@ -583,7 +397,6 @@ const EndingScene: React.FC<Props> = ({ ending, isNew, onDone, volume = 0.6, aud
       mood = 'sleep';
       extra = (
         <>
-          <Stars count={25} />
           {[0, 1, 2].map((i) => (
             <div key={i} className="zzz absolute bottom-[38%] left-[58%] text-4xl md:text-6xl text-sky-200 font-black" style={{ animationDelay: `${i * 0.8}s` }}>z</div>
           ))}
@@ -612,8 +425,7 @@ const EndingScene: React.FC<Props> = ({ ending, isNew, onDone, volume = 0.6, aud
       linesTop = 'top-[30%] md:top-[32%]';
       extra = (
         <>
-          <Stars count={40} />
-          <div className="absolute top-[14%] md:top-[11%] left-0 right-0 flex justify-center"><Clock /></div>
+          <Stars count={24} />
         </>
       );
       break;
@@ -621,7 +433,6 @@ const EndingScene: React.FC<Props> = ({ ending, isNew, onDone, volume = 0.6, aud
     case 'mirror': {
       bg = 'bg-gradient-to-r from-slate-100 via-white to-slate-100';
       mood = 'dance';
-      textColor = 'text-slate-800';
       extra = <div className="absolute top-0 bottom-0 left-1/2 w-1 -ml-0.5 bg-slate-300 shadow-[0_0_30px_#94a3b8]" />;
       break;
     }
@@ -630,9 +441,14 @@ const EndingScene: React.FC<Props> = ({ ending, isNew, onDone, volume = 0.6, aud
       mood = 'shock';
       linesTop = 'top-[29%] md:top-[32%]';
       charStyle = progress > 0.5 ? { transform: `translateY(-${(progress - 0.5) * 240}vh)`, transition: 'transform 0.1s linear' } : {};
+      if (progress > 0.78) {
+        // 連れていかれた先：宇宙からの生配信
+        mood = 'ascend'; charStyle = { transform: 'translateY(-7vh)' };
+        extra = <Stars count={26} />;
+        break;
+      }
       extra = (
         <>
-          <Stars count={60} />
           <div className="absolute top-[14%] md:top-[9%] left-0 right-0 flex justify-center">
             <div className="ufo flex flex-col items-center">
               <Ufo />
@@ -651,7 +467,7 @@ const EndingScene: React.FC<Props> = ({ ending, isNew, onDone, volume = 0.6, aud
           <div className="absolute top-[15%] left-0 right-0 flex justify-center">
             <div className="flex items-center gap-2 bg-red-600 text-white font-bold text-sm px-4 py-1 rounded-full"><span className="w-2 h-2 rounded-full bg-white animate-pulse" />LIVE　視聴者：0人</div>
           </div>
-          {progress > 0.5 && <div className="absolute inset-0 bg-black/70 ending-fade flex items-center justify-center px-4"><div className="text-slate-300 font-bold text-xl sm:text-2xl md:text-4xl border-4 border-slate-500 px-6 sm:px-8 py-4 rounded-2xl whitespace-nowrap">配信を終了しました</div></div>}
+          {progress > 0.5 && <div className={`absolute inset-0 bg-black/70 ending-fade flex items-center ${wideView ? 'justify-start pl-[6vw] pt-[24vh]' : 'justify-center px-4'}`}><div className="text-slate-300 font-bold text-xl sm:text-2xl md:text-4xl border-4 border-slate-500 px-6 sm:px-8 py-4 rounded-2xl whitespace-nowrap">配信を終了しました</div></div>}
         </>
       );
       break;
@@ -659,19 +475,8 @@ const EndingScene: React.FC<Props> = ({ ending, isNew, onDone, volume = 0.6, aud
     case 'dictator': {
       bg = 'bg-gradient-to-b from-zinc-950 via-red-950 to-red-900';
       mood = 'idle';
-      const rise = Math.min(1, progress / 0.25);
-      linesW = 'w-[68%] sm:w-[92%]';   // スマホでは垂れ幕にかからない幅
       extra = (
         <>
-          <div className="absolute inset-0" style={{ background: 'radial-gradient(ellipse at 50% 85%, rgba(254,240,138,0.45) 0%, rgba(254,240,138,0.08) 35%, transparent 60%)' }} />
-          {[-1, 1].map((sd) => (
-            <div key={sd} className="absolute top-0 w-[13%] sm:w-[16%] max-w-[140px] flex flex-col items-center" style={{ [sd < 0 ? 'left' : 'right']: '3%', height: `${62 * rise}%`, transition: 'height 0.1s linear' } as React.CSSProperties}>
-              <div className="w-full flex-1 bg-gradient-to-b from-red-600 to-red-800 border-x-4 border-yellow-500 flex items-center justify-center shadow-2xl overflow-hidden">
-                <span className="text-yellow-300 font-black text-4xl sm:text-5xl md:text-7xl" style={{ WebkitTextStroke: '2px #7f1d1d' }}>な</span>
-              </div>
-              <div className="w-full h-4 bg-yellow-500" style={{ clipPath: 'polygon(0 0,100% 0,100% 100%,50% 30%,0 100%)' }} />
-            </div>
-          ))}
           <div className="absolute bottom-0 left-0 right-0 h-[22%] flex items-end justify-around px-2 opacity-90">
             {Array.from({ length: vw < 640 ? 10 : 18 }).map((_, i) => (
               <svg key={i} viewBox="0 0 40 60" className="w-[8%] sm:w-[5.5%] min-w-[18px] h-auto" style={{ animation: `crowd-jump ${0.5 + (i % 3) * 0.1}s infinite`, animationDelay: `${(i % 6) * 0.08}s` }} aria-hidden="true">
@@ -683,13 +488,6 @@ const EndingScene: React.FC<Props> = ({ ending, isNew, onDone, volume = 0.6, aud
               </svg>
             ))}
           </div>
-          {progress > 0.3 && (
-            <div className="absolute top-[14%] md:top-[10%] left-0 right-0 flex justify-center ending-fade">
-              <div className="w-16 h-16 md:w-24 md:h-24 rounded-full bg-yellow-400 border-[5px] md:border-[6px] border-yellow-200 shadow-[0_0_40px_rgba(250,204,21,0.7)] flex items-center justify-center">
-                <span className="text-red-700 font-black text-4xl md:text-6xl leading-none">名</span>
-              </div>
-            </div>
-          )}
           <Confetti count={progress > 0.55 ? 50 : 0} colors={['#fde047', '#dc2626', '#facc15']} />
         </>
       );
@@ -719,7 +517,7 @@ const EndingScene: React.FC<Props> = ({ ending, isNew, onDone, volume = 0.6, aud
     case 'silent': {
       bg = 'bg-black';
       mood = 'idle';
-      charClass = 'opacity-20';
+      charClass = 'opacity-50';
       extra = <div className="absolute top-[15%] left-0 right-0 text-center text-slate-500 font-bold text-sm">● LIVE　視聴者：0人</div>;
       break;
     }
@@ -734,7 +532,6 @@ const EndingScene: React.FC<Props> = ({ ending, isNew, onDone, volume = 0.6, aud
       const uw = vw < 640 ? 54 : 80;
       extra = (
         <>
-          <Stars count={70} />
           {progress > 0.3 && Array.from({ length: 5 }).map((_, i) => (
             <div key={`b${i}`} className="beam absolute top-[20%] w-[3px] h-[70%] bg-gradient-to-b from-lime-300 to-transparent" style={{ left: `${12 + i * 19}%`, animationDelay: `${i * 0.07}s` }} />
           ))}
@@ -743,7 +540,6 @@ const EndingScene: React.FC<Props> = ({ ending, isNew, onDone, volume = 0.6, aud
               <div className="ufo-bob" style={{ animationDelay: `${i * 0.2}s` }}><MiniUfo w={uw} sign={progress > 0.62} /></div>
             </div>
           ))}
-          <div className="absolute bottom-0 left-0 right-0 h-[16%]"><City /></div>
           {progress > 0.62 && <div className="absolute inset-0 bg-lime-200/10 ending-fade" />}
         </>
       );
@@ -782,19 +578,7 @@ const EndingScene: React.FC<Props> = ({ ending, isNew, onDone, volume = 0.6, aud
       mood = progress > 0.42 ? 'shock' : 'dance';
       wrapperClass = progress > 0.3 && progress < 0.8 ? 'shake-hard' : '';
       charStyle = { transform: `translateX(${-split * 15}vw) rotate(${-split * 6}deg)` };
-      const world = (
-        <>
-          <div className="absolute inset-0 bg-gradient-to-b from-sky-400 via-sky-200 to-sky-100" />
-          <div className="absolute left-0 right-0 bottom-0 h-[30%] bg-gradient-to-b from-lime-500 via-amber-700 to-amber-900" />
-          <div className="absolute left-0 right-0 bottom-[27%] h-[8%] flex items-end justify-around px-1">
-            {Array.from({ length: vw < 640 ? 12 : 22 }).map((_, i) => (
-              <svg key={i} viewBox="0 0 20 34" className="w-[5%] min-w-[12px] max-w-[26px] h-auto" style={{ animation: `crowd-jump ${0.32 + (i % 3) * 0.06}s infinite`, animationDelay: `${(i % 5) * 0.05}s` }} aria-hidden="true">
-                <circle cx="10" cy="7" r="6" fill="#1e293b" /><rect x="4" y="14" width="12" height="18" rx="4" fill="#1e293b" />
-              </svg>
-            ))}
-          </div>
-        </>
-      );
+      const world = <div className="absolute inset-0" style={{ backgroundImage: `url("${stageUrl('city', isPortrait())}")`, backgroundSize: 'cover', backgroundPosition: '50% 100%' }} />;
       extra = (
         <>
           <div className="absolute inset-0" style={{ clipPath: 'polygon(0 0, 50% 0, 50% 100%, 0 100%)', transform: `translateX(${-split * 15}vw) rotate(${-split * 6}deg)`, transformOrigin: '0% 100%' }}>{world}</div>
@@ -813,18 +597,15 @@ const EndingScene: React.FC<Props> = ({ ending, isNew, onDone, volume = 0.6, aud
           ))}
         </>
       );
-      textColor = split > 0 ? 'text-white' : 'text-slate-800';
-      if (split > 0) linesPanel = 'bg-black/55 rounded-2xl px-3 py-2';
       break;
     }
     case 'peace': {
       bg = 'bg-gradient-to-b from-sky-200 via-sky-50 to-emerald-100';
       mood = 'celebrate';
-      textColor = 'text-sky-900';
       const k = Math.min(1, progress / 0.4);
       extra = (
         <>
-          <svg viewBox="0 0 200 100" className="absolute left-1/2 -translate-x-1/2 bottom-[11%] w-[118vw] max-w-[900px] h-auto" style={{ opacity: 0.6 * k }} aria-hidden="true">
+          <svg viewBox="0 0 200 100" className="absolute left-1/2 -translate-x-1/2 bottom-[37%] w-[112vw] max-w-[1000px] h-auto" style={{ opacity: 0.75 * k }} aria-hidden="true">
             {['#f87171', '#fb923c', '#facc15', '#4ade80', '#38bdf8', '#818cf8', '#c084fc'].map((c, i) => (
               <path key={c} d={`M ${10 + i * 5} 100 A ${90 - i * 5} ${90 - i * 5} 0 0 1 ${190 - i * 5} 100`} fill="none" stroke={c} strokeWidth="5" />
             ))}
@@ -835,19 +616,6 @@ const EndingScene: React.FC<Props> = ({ ending, isNew, onDone, volume = 0.6, aud
             </div>
           ))}
           <Confetti count={30} colors={['#ffffff', '#fbcfe8', '#bbf7d0', '#fef9c3']} />
-          <div className="absolute bottom-0 left-0 right-0 h-[13%] bg-gradient-to-b from-emerald-300 to-emerald-500" />
-          <div className="absolute bottom-[8%] left-0 right-0 flex justify-around items-end px-2">
-            {Array.from({ length: vw < 640 ? 9 : 16 }).map((_, i) => (
-              <svg key={i} viewBox="0 0 30 44" className="w-[7%] max-w-[40px] h-auto" style={{ animation: `crowd-jump ${0.9 + (i % 2) * 0.2}s infinite ease-in-out`, animationDelay: `${(i % 4) * 0.15}s` }} aria-hidden="true">
-                <circle cx="15" cy="9" r="7" fill={['#fda4af', '#fdba74', '#86efac', '#93c5fd', '#c4b5fd'][i % 5]} />
-                <rect x="9" y="17" width="12" height="20" rx="5" fill={['#fda4af', '#fdba74', '#86efac', '#93c5fd', '#c4b5fd'][i % 5]} />
-                <path d="M0 24 L9 22 M21 22 L30 24" stroke={['#fda4af', '#fdba74', '#86efac', '#93c5fd', '#c4b5fd'][i % 5]} strokeWidth="3.5" strokeLinecap="round" />
-              </svg>
-            ))}
-          </div>
-          {[...Array(14)].map((_, i) => (
-            <div key={`f${i}`} className="absolute rounded-full" style={{ bottom: `${2 + (i * 7) % 7}%`, left: `${(i * 37) % 100}%`, width: 10, height: 10, background: ['#f472b6', '#fde047', '#fff'][i % 3], boxShadow: '0 0 0 3px rgba(255,255,255,0.6)' }} />
-          ))}
         </>
       );
       break;
@@ -858,18 +626,8 @@ const EndingScene: React.FC<Props> = ({ ending, isNew, onDone, volume = 0.6, aud
       const cw = vw < 640 ? Math.min(64, vw * 0.17) : 96;
       extra = (
         <>
-          <div className="absolute left-0 right-0 bottom-0 h-[38%] overflow-hidden" style={{ perspective: '300px' }}>
-            <div className="absolute inset-x-[-50%] top-0 h-[200%] grid-scroll" style={{ transform: 'rotateX(62deg)', transformOrigin: '50% 0%', backgroundImage: 'linear-gradient(rgba(236,72,153,0.7) 2px, transparent 2px), linear-gradient(90deg, rgba(34,211,238,0.6) 2px, transparent 2px)', backgroundSize: '48px 48px' }} />
-          </div>
           <div className="absolute top-[14%] left-0 right-0 flex justify-center">
             <div className="text-2xl sm:text-4xl font-black tracking-widest text-pink-400 twinkle" style={{ textShadow: '0 0 12px #ec4899, 0 0 30px #ec4899', ['--dur' as any]: '0.9s' }}>INSERT COIN</div>
-          </div>
-          <div className="absolute bottom-[9%] left-0 right-0 flex justify-between items-end px-[3%]">
-            {Array.from({ length: vw < 640 ? 4 : 6 }).map((_, i, arr) => (
-              <div key={i} className="drop-in" style={{ animationDelay: `${0.3 + i * 0.15}s`, visibility: i === Math.floor(arr.length / 2) - 1 || i === Math.floor(arr.length / 2) ? 'hidden' : undefined }}>
-                <Cabinet kind={i} w={cw} hue={(i * 57 + 300) % 360} />
-              </div>
-            ))}
           </div>
           {progress > 0.55 && Array.from({ length: 24 }).map((_, i) => (
             <div key={`p${i}`} className="absolute top-0 confetti" style={{ left: `${(i * 41) % 100}%`, width: 8, height: 8, background: ['#f472b6', '#22d3ee', '#facc15', '#a3e635'][i % 4], animationDelay: `${(i % 6) * 0.3}s`, ['--dur' as any]: `${2.5 + (i % 3)}s` }} />
@@ -879,92 +637,29 @@ const EndingScene: React.FC<Props> = ({ ending, isNew, onDone, volume = 0.6, aud
       break;
     }
 
-    /* ===== しょぼいエンディング（10秒・30秒） ===== */
-    case 'bulb': {
-      const off = progress > 0.55;
-      bg = off ? 'bg-zinc-800' : 'bg-amber-50';
-      textColor = off ? 'text-zinc-100' : 'text-slate-800';
-      mood = off ? 'shock' : 'dance';
-      prop = <Bulb on={!off} w={propW} />;
-      break;
-    }
-    case 'kairanban': {
-      bg = 'bg-lime-50';
-      textColor = 'text-slate-800';
-      mood = progress > 0.45 ? 'celebrate' : 'idle';
-      prop = progress > 0.2 ? <Kairanban w={propW * 0.9} hot={progress > 0.5} /> : null;
-      break;
-    }
-    case 'mom': {
-      bg = 'bg-orange-50';
-      textColor = 'text-slate-800';
-      mood = progress > 0.35 ? 'celebrate' : 'idle';
-      prop = <Fridge w={propW} praised={progress > 0.35} />;
-      break;
-    }
-    case 'yurukyara': {
-      bg = 'bg-sky-100';
-      textColor = 'text-slate-800';
-      mood = 'dance';
-      prop = progress > 0.2 ? <Poster w={propW * 0.85} sticker={progress > 0.55} /> : null;
-      break;
-    }
-    case 'boya': {
-      const out = progress > 0.6;
-      bg = 'bg-stone-200';
-      textColor = 'text-slate-800';
-      mood = out ? 'idle' : 'shock';
-      prop = <TrashFire w={propW} out={out} />;
-      break;
-    }
-    case 'snooze': {
-      const slapped = progress > 0.5;
-      bg = slapped ? 'bg-indigo-200' : 'bg-indigo-100';
-      textColor = 'text-slate-800';
-      mood = slapped ? 'sleep' : 'shock';
-      prop = <AlarmClock w={propW} ringing={!slapped} slapped={slapped && progress < 0.62} />;
-      break;
-    }
-    case 'self': {
-      bg = 'bg-zinc-900';
-      mood = 'sad';
-      prop = <Phone w={propW} self={progress > 0.3} />;
-      extra = (
-        <>
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="absolute text-zinc-600 text-xs font-bold twinkle" style={{ left: `${12 + i * 33}%`, bottom: `${44 + (i % 2) * 6}%`, ['--dur' as any]: `${1.6 + i * 0.4}s` }}>リーン…</div>
-          ))}
-        </>
-      );
-      break;
-    }
-    case 'almost': {
-      bg = 'bg-slate-100';
-      textColor = 'text-slate-800';
-      mood = progress > 0.6 ? 'sad' : 'idle';
-      prop = <AlmostBar w={propW} p={progress} buzzer={progress > 0.6} />;
-      break;
-    }
   }
 
   const props3d = endingProps(ending.scene, progress, propE);
+  const back = backOf(ending.scene, progress), portrait = vw / Math.max(1, vh) < 0.95;
 
   return (
     <div ref={rootRef} className={`absolute inset-0 z-[70] ${bg} ending-fade overflow-hidden select-none ${wrapperClass}`} onClick={onDone}>
+      {back && (
+        <div className="absolute inset-0 overflow-hidden" aria-hidden="true">
+          <div className="ending-cam absolute inset-0" style={{ backgroundImage: `url("${stageUrl(back.id, portrait)}")`, backgroundSize: 'cover', backgroundPosition: '50% 100%', filter: back.filter, animationDuration: `${ending.durationMs + 1200}ms` }} />
+          {back.tint && <div className="absolute inset-0" style={{ background: back.tint }} />}
+          <div className="absolute inset-0" style={{ background: 'linear-gradient(180deg, rgba(10,6,28,0.55) 0%, rgba(10,6,28,0.12) 24%, rgba(10,6,28,0.12) 60%, rgba(10,6,28,0) 100%)' }} />
+        </div>
+      )}
       {extra}
 
       {props3d && (
-        <div className={`absolute left-0 right-0 ${ending.short ? 'bottom-[9%]' : 'bottom-[6%]'} pointer-events-none`}>
+        <div className={`absolute left-0 right-0 bottom-[6%] pointer-events-none`}>
           <Prop3D items={props3d} height={stripH} />
         </div>
       )}
       {/* キャラ（中央寄せは外側の flex でする：中のアニメーションが transform を使っても崩れない） */}
-      {ending.short ? (
-        <div className="absolute left-0 right-0 bottom-[9%] flex items-end justify-center gap-1 sm:gap-6 px-2 pointer-events-none">
-          <div className="shrink-0 flex justify-center items-end" style={{ width: propW, minHeight: 10 }}>{prop}</div>
-          <div className="shrink-0"><Shiashia3D mood={mood} intensity={0.4} size={smallChar} snap="ending" /></div>
-        </div>
-      ) : ending.scene === 'mirror' ? (
+      {ending.scene === 'mirror' ? (
         <div className="absolute left-0 right-0 bottom-[6%] flex items-end justify-center pointer-events-none">
           <Shiashia3D mood="dance" intensity={0.6} size={mirrorSize} snap="ending" />
           <div style={{ transform: 'scaleX(-1)' }}>
@@ -973,29 +668,30 @@ const EndingScene: React.FC<Props> = ({ ending, isNew, onDone, volume = 0.6, aud
         </div>
       ) : (
         <div className="absolute left-0 right-0 bottom-[6%] flex justify-center pointer-events-none">
-          <div className={charClass} style={charStyle}>
-            <Shiashia3D mood={mood} intensity={0.6} size={charSize} snap="ending" />
+          <div className={`relative ${charClass}`} style={charStyle}>
+            {ending.scene !== 'nafy' && <div className="absolute left-1/2 -translate-x-1/2 bottom-[3%] w-[62%] h-[9%] rounded-[50%]" style={{ background: 'radial-gradient(ellipse at 50% 50%, rgba(10,4,30,0.55) 0%, rgba(10,4,30,0) 70%)' }} />}
+            <Shiashia3D mood={mood} intensity={0.6} size={Math.round(charSize * HEADROOM_K)} snap="ending" />
           </div>
         </div>
       )}
 
       {/* エンディング名 */}
-      <div className="absolute top-3 left-3 right-3 flex items-start justify-between gap-2 pointer-events-none">
-        <div className="relative min-w-0 bg-black/60 backdrop-blur text-white rounded-2xl px-3 sm:px-4 py-2 border-2 border-white/40">
-          <div className="text-[10px] tracking-widest text-white/70">ENDING No.{String(ending.no).padStart(2, '0')} · {RARITY_LABEL[ending.rarity]}</div>
-          <div className="text-lg sm:text-xl md:text-2xl font-black leading-tight">{ending.title}</div>
-          <div className="text-xs text-white/80">{ending.subtitle}</div>
-          {notFull && <div className="mt-1 text-[10px] font-bold text-yellow-200">フルで遊ぶと、エンディングが変わるかも</div>}
-          {isNew && <div className="absolute -top-2 -right-3 bg-yellow-300 text-slate-800 font-black px-2.5 py-0.5 rounded-full text-xs border-2 border-white rotate-12 animate-bounce">NEW!</div>}
+      <div data-noshot className="ending-text absolute top-3 left-3 right-3 flex items-start justify-between gap-2 pointer-events-none">
+        <div className="relative min-w-0 bg-[#170f3a]/92 text-white rounded-2xl px-3.5 sm:px-5 py-2 border-2 border-white">
+          <div className={`text-[11px] font-bold text-white/85 whitespace-nowrap ${isNew ? 'pr-12' : ''}`}>エンディング No.{String(ending.no).padStart(2, '0')}<span className="ml-1.5 text-[#ffe14d]">{RARITY_LABEL[ending.rarity]}</span></div>
+          <div className="text-xl sm:text-2xl md:text-3xl font-black leading-tight">{ending.title}</div>
+          <div className="text-xs text-white/85">{ending.subtitle}</div>
+          {notFull && <div className="mt-1 text-[11px] font-bold text-[#ffe08a]">フルで遊ぶと、エンディングが変わるかも</div>}
+          {isNew && <div className="absolute -top-2.5 -right-3 bg-[#ff3f9b] text-white font-black px-2.5 py-0.5 rounded-lg text-xs border-2 border-white rotate-6">初めて！</div>}
         </div>
-        <div data-noshot className="shrink-0 text-white/90 text-[11px] sm:text-xs font-bold bg-black/40 px-3 py-1 rounded-full">タップでスキップ</div>
+        <div data-noshot className="shrink-0 text-white text-[11px] sm:text-xs font-bold bg-black/45 px-3 py-1.5 rounded-full">タップでスキップ</div>
       </div>
 
       {/* セリフ */}
-      <div className={`absolute ${linesTop} left-0 right-0 flex justify-center pointer-events-none`}>
-        <div className={`${linesW} max-w-2xl text-center ${textColor} ${linesPanel}`}>
+      <div data-noshot className={`ending-text absolute ${wideView ? '' : linesTop} left-0 right-0 flex justify-center pointer-events-none`} style={wideView ? { top: `${WIDE_TOP[ending.scene] ?? 16}%` } : undefined}>
+        <div className="w-[94%] max-w-3xl text-center text-white">
           {lines.map((l, i) => (
-            <p key={i} className={`${ending.short ? 'text-base sm:text-lg md:text-2xl' : 'text-lg sm:text-xl md:text-3xl'} font-black leading-snug sm:leading-relaxed drop-shadow-[2px_2px_0_rgba(0,0,0,0.25)] mb-1 sm:mb-0`}>
+            <p key={i} className="text-xl sm:text-2xl md:text-4xl font-black leading-snug mb-1" style={{ fontSize: wideView ? 'clamp(17px, 4.4vh, 46px)' : undefined, WebkitTextStroke: '6px rgba(26,14,64,0.92)', paintOrder: 'stroke fill' }}>
               {l}{i === lines.length - 1 && <span className="tw-cursor">▌</span>}
             </p>
           ))}
@@ -1003,8 +699,8 @@ const EndingScene: React.FC<Props> = ({ ending, isNew, onDone, volume = 0.6, aud
       </div>
 
       {progress > 0.82 && (
-        <div className="absolute bottom-[2.5%] left-0 right-0 flex justify-center px-3 pointer-events-none">
-          <span className="animate-impact inline-block max-w-2xl bg-yellow-200 text-red-500 font-black text-sm sm:text-base md:text-2xl leading-snug px-4 py-2 rounded-2xl md:rounded-full border-4 border-white shadow-lg text-center">{ending.oneLiner}</span>
+        <div data-noshot className="ending-text absolute bottom-[2.5%] left-0 right-0 flex justify-center px-3 pointer-events-none">
+          <span className="animate-impact inline-block max-w-2xl bg-[#ffd24a] text-[#1a1140] font-black text-sm sm:text-base md:text-2xl leading-snug px-4 py-2 rounded-2xl border-[3px] border-white text-center" style={{ textWrap: 'balance' as any }}>{ending.oneLiner.replace(/^（|）$/g, '')}</span>
         </div>
       )}
     </div>

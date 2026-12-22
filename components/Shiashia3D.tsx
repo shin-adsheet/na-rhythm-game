@@ -19,7 +19,7 @@ import { KIA_CONFIG } from './kia/kia-config';
 THREE.ColorManagement.enabled = false;   // ベタ塗りの色がそのまま出る
 
 export type ShiashiaMood =
-  | 'dance' | 'idle' | 'sad' | 'fly' | 'celebrate' | 'sleep' | 'spin' | 'shock'
+  | 'dance' | 'idle' | 'sad' | 'fly' | 'ascend' | 'celebrate' | 'sleep' | 'spin' | 'shock'
   | 'sing' | 'game' | 'asmr' | 'ban'
   // きあきあ用（怒って走ってくる → 振りかぶる → パンチ → 腕組み「ふんっ」）
   | 'run' | 'walk' | 'angry' | 'windup' | 'punch' | 'huff';
@@ -60,6 +60,10 @@ const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const D2 = THREE.MathUtils.degToRad;
 const BEAT_S = 60 / 175;
+/** 頭の上のよゆう（跳ねても耳の先が切れないように、少し引いて映す） */
+const HEADROOM = 62;
+/** 引いて映したぶん、同じ大きさに見せるには画面を何倍にすればいいか（エンディングで小物の帯と大きさをそろえる） */
+export const HEADROOM_K = (1640 + HEADROOM * 2) / 1640;
 
 export interface Rig {
   g: THREE.Group;
@@ -144,8 +148,8 @@ const Shiashia3D: React.FC<Props> = ({
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(30, 1, 10, 50000);
-    camera.position.set(0, 440, 1640);
-    camera.lookAt(0, 380, 0);
+    camera.position.set(0, 450 + HEADROOM, 1640 + HEADROOM * 2);
+    camera.lookAt(0, 380 + HEADROOM * 0.72, 0);
 
     // エンディングは画面ごと撮る（シェア画像）ので、描いた絵をあとから読めるようにしておく
     const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: snap === 'ending' });
@@ -201,11 +205,14 @@ const Shiashia3D: React.FC<Props> = ({
       const tIn8 = clamp01(eighth - idx);
       const beatPhase = beat - Math.floor(beat);
       const bounce = Math.abs(Math.sin(beatPhase * Math.PI));
-      let lift = 0, spinY = 0, tiltZ = 0, squash = 0;
+      let lift = 0, spinY = 0, tiltZ = 0, squash = 0, shiftX = 0;
 
       restAll(r);
       switch (m) {
         case 'dance': {
+          // 8 拍ごとに振り付けが変わる（どれも、手は体の外側か前へ。そで口で顔がかくれないように）
+          //  0：両手を前へ伸ばして交互に上下　1：左右へステップして片手を高く　2：両手を上げてはねる　3：ひじを張って腰をふる
+          const move = ((Math.floor(beat / 8) % 4) + 4) % 4, in8 = beat - Math.floor(beat / 8) * 8;
           const swing = 28 + 18 * inten;
           if (r.side === 1 && idx !== armState.prev) {
             armState.prev = idx;
@@ -216,34 +223,58 @@ const Shiashia3D: React.FC<Props> = ({
           }
           const e = easeOutBack(tIn8);
           const fL = lerp(armState.fromL, armState.toL, e), fR = lerp(armState.fromR, armState.toR, e);
-          // 前へ伸ばした手を交互に上下。上の手は「前・上・外」へ（そで口の玉が顔の前に来ないように）
           const upK = (f: number) => clamp01((f - 90 + swing) / (2 * swing));
-          const dirAt = (k: number): [number, number, number] => [lerp(0.28, 0.62, k), lerp(-0.72, 0.5, k), lerp(0.62, 0.6, k)];
           const wob = 0.04 * Math.sin(time * 3);
           const [aL, aR] = s === 1 ? [fL, fR] : [fR, fL];
-          const dL = dirAt(upK(aL)), dR = dirAt(upK(aR));
+          type Dir = [number, number, number];
+          const mix3 = (p: Dir, q: Dir, k: number): Dir => [lerp(p[0], q[0], k), lerp(p[1], q[1], k), lerp(p[2], q[2], k)];
+          // 0：前へ伸ばした手を交互に上下。上の手は「前・上・外」へ
+          const m0 = (k: number): Dir => [lerp(0.28, 0.62, k), lerp(-0.72, 0.5, k), lerp(0.62, 0.6, k)];
+          // 拍ごとの左右（1 拍で右、次の拍で左）。勢いよく行って、止まる
+          const bi = Math.floor(beat), be = easeOutBack(clamp01(beatPhase * 1.7)), sideTo = bi % 2 === 0 ? 1 : -1, sideNow = lerp(-sideTo, sideTo, be);
+          const pose1 = (mv: number): { L: Dir; R: Dir; elb: number; hipX: number; leg: number } => {
+            if (mv === 1) {      // ステップ：進む側の手を高く、反対の手は腰の横
+              const kl = clamp01(0.5 + 0.5 * sideNow), kr = 1 - kl, hi: Dir = [0.78, 0.86, 0.22], lo: Dir = [0.72, -0.62, 0.2];
+              return { L: mix3(lo, hi, kl), R: mix3(lo, hi, kr), elb: -14, hipX: sideNow * 34, leg: 10 };
+            }
+            if (mv === 2) {      // ジャンプ：両手を V の字に上げて、左右にふる
+              const w = 0.24 * Math.sin(beat * Math.PI);
+              return { L: [0.74 + w, 0.86, 0.12], R: [0.74 - w, 0.86, 0.12], elb: -10, hipX: 0, leg: 0 };
+            }
+            if (mv === 3) {      // 腰ふり：ひじを張って、手は前の下。2 拍ごとに大きくふる
+              const k = 0.5 + 0.5 * Math.sin(beat * Math.PI * 2 - Math.PI / 2);
+              return { L: mix3([0.86, -0.3, 0.42], [0.92, 0.16, 0.36], k), R: mix3([0.86, -0.3, 0.42], [0.92, 0.16, 0.36], 1 - k), elb: -34, hipX: sideNow * 26, leg: 6 };
+            }
+            return { L: m0(upK(aL)), R: m0(upK(aR)), elb: -8, hipX: 0, leg: 14 };
+          };
+          // 振り付けの変わり目は 0.6 拍でつなぐ
+          const now0 = pose1(move), pre = pose1((move + 3) % 4), kk = easeInOut(clamp01(in8 / 0.6));
+          const L3 = mix3(pre.L, now0.L, kk), R3 = mix3(pre.R, now0.R, kk), elb = lerp(pre.elb, now0.elb, kk), hx = lerp(pre.hipX, now0.hipX, kk) * (1 + 0.4 * inten) * s, leg = lerp(pre.leg, now0.leg, kk);
+          const [dL, dR] = s === 1 ? [L3, R3] : [R3, L3];
           armDir('L', dL[0] + wob, dL[1], dL[2]); armDir('R', dR[0] + wob, dR[1], dR[2]);
-          add('elbowL', -8); add('elbowR', -8);
-          add('hips', 8); add('spine', 14 + 5 * (1 - bounce) * (1 + inten)); add('chest', 4);
-          add('head', -12 + 6 * (1 - bounce), 0, (idx % 2 ? -1 : 1) * 5 * s);
-          add('thighL', -14); add('thighR', -14);
-          add('kneeL', 14 + 8 * (1 - bounce)); add('kneeR', 14 + 8 * (1 - bounce));
-          squash = 0.04 * (1 - bounce) * (1 + inten);
-          lift = -14 * (1 - bounce) * (1 + inten * 0.5);
+          add('elbowL', elb); add('elbowR', elb);
+          const crouch = (1 - bounce) * (1 + inten), fwd = move === 0 ? 1 : 0.35, fk = lerp(((move + 3) % 4) === 0 ? 1 : 0.35, fwd, kk);
+          add('hips', 8 * fk, 0, -hx * 0.16); add('spine', 14 * fk + 5 * crouch, 0, hx * 0.2); add('chest', 4 * fk);
+          add('head', -12 * fk + 6 * (1 - bounce), 0, (idx % 2 ? -1 : 1) * 5 * s * fk - hx * 0.12);
+          add('thighL', -leg, 0, -hx * 0.1); add('thighR', -leg, 0, -hx * 0.1);
+          add('kneeL', leg + 8 * (1 - bounce)); add('kneeR', leg + 8 * (1 - bounce));
+          squash = 0.04 * crouch;
+          shiftX = hx;
+          const jump = (move === 2 ? kk : ((move + 3) % 4) === 2 ? 1 - kk : 0) * bounce * (34 + 26 * inten);
+          lift = -14 * (1 - bounce) * (1 + inten * 0.5) + jump;
           spinY = Math.sin(time * 0.8) * 8;
           break;
         }
         case 'sing': {
-          // 右手でマイクを口元へ、左手は客席へ。拍でゆれる
-          const sway = Math.sin(beat * Math.PI) * 8;
-          const reach = easeOutBack(clamp01(mt / 0.5));
-          J.upperArmR?.rotation.set(D2(-lerp(0, 62, reach)), 0, D2(-14), 'ZXY');
-          add('elbowR', -lerp(0, 118, reach));
-          J.upperArmL?.rotation.set(D2(-lerp(0, 40, reach)), 0, D2(lerp(22, 105 + 10 * Math.sin(time * 2.4), reach)), 'ZXY');
+          // 胸を張って、片手を高く客席へ・もう片方は横へ。2 拍ごとに入れかわる（そで口で顔がかくれないように、手は外へ）
+          const sway = Math.sin(beat * Math.PI) * 8, side2 = Math.floor(beat / 2) % 2 === 0 ? 1 : -1;
+          const reach = easeOutBack(clamp01(mt / 0.5)), up = clamp01(0.5 + 0.5 * side2 * Math.min(1, ((beat / 2) % 1) * 5));
+          const kL = up, kR = 1 - up;
+          armDir('L', lerp(0.5, 0.8, kL), lerp(-0.8, lerp(-0.25, 0.75, kL), reach), 0.3);
+          armDir('R', lerp(0.5, 0.8, kR), lerp(-0.8, lerp(-0.25, 0.75, kR), reach), 0.3);
           add('head', -10 + 4 * bounce, 0, sway * 0.8);
-          add('spine', -4, 0, sway * 0.5);
+          add('spine', -6, 0, sway * 0.5);
           lift = -6 * (1 - bounce);
-          spinY = 10 * s;
           break;
         }
         case 'game': {
@@ -293,15 +324,25 @@ const Shiashia3D: React.FC<Props> = ({
         case 'fly': {
           armsFwd(165, 165, 20);
           add('spine', -18); add('head', -20); add('thighL', 20); add('thighR', 20);
-          lift = mt * 160; spinY = mt * 340; tiltZ = Math.sin(time * 5) * 12;
+          lift = Math.min(30, mt * 60); spinY = mt * 340;      // 上へ飛んでいくのは、まわりの枠ごと動かす（この中だけで上げると、枠で切れる）
+          tiltZ = Math.sin(time * 5) * 12;
+          break;
+        }
+        case 'ascend': {
+          // 神々しく昇っていく：顔は正面のまま、両手をゆったり広げて、足先をそろえてただよう
+          const s1 = Math.sin(time * 1.7), k = Math.min(1, mt * 1.6);
+          armDir('L', 0.92, 0.12 + 0.3 * k + s1 * 0.05, 0.22); armDir('R', 0.92, 0.12 + 0.3 * k - s1 * 0.05, 0.22);
+          add('elbowL', -8); add('elbowR', -8);
+          add('spine', -5); add('head', -6 + s1 * 2); add('thighL', 7 + s1 * 3); add('thighR', 3 - s1 * 3);
+          lift = 5 + s1 * 3; spinY = Math.sin(time * 0.9) * 13;
           break;
         }
         case 'celebrate': {
           const j = Math.abs(Math.sin(beat * Math.PI));
           const w = Math.sin(time * 14) * 12;
-          J.upperArmL?.rotation.set(D2(-20), 0, D2(150 + w), 'ZXY');
-          J.upperArmR?.rotation.set(D2(-20), 0, D2(-150 + w), 'ZXY');
-          add('elbowL', -20); add('elbowR', -20);
+          // 両手を大きな V の字に（真上に上げると、そで口で顔がかくれる）
+          armDir('L', 0.74 + w * 0.012, 0.86, 0.1); armDir('R', 0.74 - w * 0.012, 0.86, 0.1);
+          add('elbowL', -10); add('elbowR', -10);
           add('head', -8 + 6 * j); add('spine', -4);
           lift = 50 * j; squash = -0.05 * j; spinY = Math.sin(time * 3) * 18;
           break;
@@ -319,9 +360,9 @@ const Shiashia3D: React.FC<Props> = ({
           break;
         }
         case 'shock': {
-          J.upperArmL?.rotation.set(D2(-30), 0, D2(160), 'ZXY');
-          J.upperArmR?.rotation.set(D2(-30), 0, D2(-160), 'ZXY');
-          add('spine', -14); add('head', -18);
+          armDir('L', 0.86, 0.66, 0.18); armDir('R', 0.86, 0.66, 0.18);
+          add('elbowL', -16); add('elbowR', -16);
+          add('spine', -14); add('head', -12);
           tiltZ = Math.sin(time * 40) * 3;
           break;
         }
@@ -412,7 +453,7 @@ const Shiashia3D: React.FC<Props> = ({
       r.g.position.y = r.baseY + lift;
       const hs = 1 + hitPulse * 0.08 - squash * 0.5;
       if (J.head) { const hb = J.head.userData.baseScale || (J.head.userData.baseScale = J.head.scale.clone()); J.head.scale.set(hb.x * hs, hb.y * hs, hb.z * hs); }
-      return { spinY, tiltZ };
+      return { spinY, tiltZ, shiftX };
     };
 
     const animate = () => {
@@ -438,9 +479,10 @@ const Shiashia3D: React.FC<Props> = ({
 
       rigs.forEach((r, i) => {
         if (i > 0 && !r.g.visible) return;
-        const { spinY, tiltZ } = pose(r, time, beat, i === 0 ? hitPulse : hitPulse * 0.6, i === 0 ? pokePulse : 0);
+        const { spinY, tiltZ, shiftX } = pose(r, time, beat, i === 0 ? hitPulse : hitPulse * 0.6, i === 0 ? pokePulse : 0);
         fixArms(r);
         r.g.rotation.set(0, D2(spinY * r.side + (i > 0 ? -12 : wantPair ? 12 : 0)), D2(tiltZ * r.side));
+        r.g.position.x += shiftX;
         r.g.updateMatrixWorld(true);
         r.g.userData.cloth?.(dt);
       });

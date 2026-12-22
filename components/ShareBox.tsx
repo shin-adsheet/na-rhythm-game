@@ -129,10 +129,10 @@ const ShareBox: React.FC<Props> = ({ run, ending, rank, endSeen, endTotal, vs })
   const copyLink = async () => { flash((await copyText(`${text}\n${url}`)) ? '挑戦状のリンクと文をコピーしました' : 'コピーできませんでした'); };
 
   return (
-    <div id="na-share" className="mt-5 w-full max-w-xl bg-white/95 rounded-[1.75rem] border-4 border-white shadow-xl p-3 sm:p-4 text-left animate-[pop_0.3s]">
+    <div id="na-share" className="mt-3 w-full max-w-xl bg-[#170f3a]/95 text-white rounded-2xl border-2 border-white/25 p-3 sm:p-4 text-left">
       <div className="flex items-baseline justify-between gap-2 mb-2">
-        <div className="font-black text-slate-800 text-base sm:text-lg">結果をみんなに伝える</div>
-        <div className="text-[10px] font-bold text-slate-400 shrink-0">リンクを開いた人に挑戦状が届く</div>
+        <div className="font-black text-lg">結果をみんなに伝える</div>
+        <div className="text-[11px] font-bold text-white/70 shrink-0">開いた人に挑戦状が届く</div>
       </div>
 
       {(() => {
@@ -149,35 +149,35 @@ const ShareBox: React.FC<Props> = ({ run, ending, rank, endSeen, endTotal, vs })
         return (
           <>
             <div className={`mb-1.5 inline-block px-3 py-0.5 rounded-full text-[11px] font-black ${TL[1]}`}>{TL[0]}</div>
-            <div className={`share-card tier-${tier} relative rounded-2xl overflow-hidden border-4 border-slate-100 bg-slate-50`} style={{ aspectRatio: '1200 / 675' }}
+            <div className={`share-card tier-${tier} relative rounded-2xl overflow-hidden border-2 border-white/30 bg-[#0f0929]`} style={{ aspectRatio: '1200 / 675' }}
               onPointerMove={tilt} onPointerLeave={untilt} onPointerUp={untilt}>
               {img ? <img src={img} alt="シェア用の結果画像" className="w-full h-full object-contain block" draggable={false} />
-                : <div className="absolute inset-0 flex items-center justify-center text-xs font-bold text-slate-400">画像をつくっています…</div>}
+                : <div className="absolute inset-0 flex items-center justify-center text-xs font-bold text-white/70">画像をつくっています…</div>}
             </div>
           </>
         );
       })()}
 
-      <label className="mt-2.5 flex items-center gap-2 bg-slate-50 rounded-xl px-3 py-2">
-        <span className="text-[11px] font-black text-slate-500 shrink-0">あなたの名前</span>
+      <label className="mt-2.5 flex items-center gap-2 bg-black/30 border-2 border-white/20 rounded-xl px-3 min-h-[44px]">
+        <span className="text-xs font-black text-white/80 shrink-0">あなたの名前</span>
         <input value={name} maxLength={12} placeholder="なくてもOK（画像と挑戦状に入る）"
           onChange={(e) => setName(e.target.value)} onBlur={() => saveShareName(name)}
-          className="flex-1 min-w-0 bg-transparent outline-none text-sm font-black text-slate-800 placeholder:text-slate-300 placeholder:font-bold" />
+          className="flex-1 min-w-0 bg-transparent outline-none h-full py-2 text-sm font-black text-white placeholder:text-white/45 placeholder:font-bold" />
       </label>
 
       <button onClick={() => { saveShareName(name); shareMain(); }} disabled={!img}
-        className="mt-2.5 w-full py-3 rounded-2xl bg-slate-900 text-white font-black text-base sm:text-lg shadow-[0_4px_0_#475569] active:translate-y-0.5 active:shadow-none transition-all disabled:opacity-50">
+        className="mt-2.5 w-full py-3.5 rounded-2xl bg-white text-[#1a1140] font-black text-base sm:text-lg active:scale-[0.98] transition-transform disabled:opacity-50">
         {canShareFile ? '画像つきでシェア' : '画像つきでXにポスト'}
       </button>
       <div className="mt-2 grid grid-cols-3 gap-2">
-        <button onClick={() => { saveShareName(name); postText(); }} className="py-2 rounded-xl bg-slate-100 text-slate-700 font-black text-xs sm:text-sm active:scale-95 transition-transform">Xに文だけ</button>
-        <button onClick={save} disabled={!img} className="py-2 rounded-xl bg-slate-100 text-slate-700 font-black text-xs sm:text-sm active:scale-95 transition-transform disabled:opacity-50">画像を保存</button>
-        <button onClick={() => { saveShareName(name); copyLink(); }} className="py-2 rounded-xl bg-pink-50 text-pink-600 font-black text-xs sm:text-sm active:scale-95 transition-transform">挑戦状をコピー</button>
+        <button onClick={() => { saveShareName(name); postText(); }} className="min-h-[44px] rounded-xl bg-[#3a2a7e] text-white font-black text-xs sm:text-sm active:scale-95 transition-transform">Xに文だけ</button>
+        <button onClick={save} disabled={!img} className="min-h-[44px] rounded-xl bg-[#3a2a7e] text-white font-black text-xs sm:text-sm active:scale-95 transition-transform disabled:opacity-50">画像を保存</button>
+        <button onClick={() => { saveShareName(name); copyLink(); }} className="min-h-[44px] rounded-xl bg-[#ff3f9b] text-white font-black text-xs sm:text-sm active:scale-95 transition-transform">挑戦状をコピー</button>
       </div>
-      {msg && <div className="mt-2 text-center text-xs font-bold text-emerald-600">{msg}</div>}
+      {msg && <div className="mt-2 text-center text-xs font-bold text-emerald-300" role="status">{msg}</div>}
       <details className="mt-2">
-        <summary className="text-[11px] font-bold text-slate-400 cursor-pointer select-none">ポストする文を見る</summary>
-        <pre className="mt-1 whitespace-pre-wrap break-all font-[inherit] text-[11px] leading-relaxed text-slate-600 bg-slate-50 rounded-xl px-3 py-2">{text}{'\n'}{url}</pre>
+        <summary className="text-xs font-bold text-white/75 cursor-pointer select-none py-1.5">ポストする文を見る</summary>
+        <pre className="mt-1 whitespace-pre-wrap break-all font-[inherit] text-[11px] leading-relaxed text-white/90 bg-black/30 rounded-xl px-3 py-2">{text}{'\n'}{url}</pre>
       </details>
     </div>
   );

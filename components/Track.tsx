@@ -139,7 +139,7 @@ function text(d: D, s: string, x: number, y: number, size: number, color: string
   c.restore();
 }
 const naChar = (d: D) => (d.f.nu ? 'ぬ' : 'な');
-const accent = (d: D) => (d.f.buzz ? '#f59e0b' : '#ec4899');
+const accent = (d: D) => (d.f.buzz ? '#ff9d00' : '#ff3f9b');
 /** 見える音符を回す。u = 1 で一番遠く、0 で判定、マイナスは通り過ぎた後 */
 function eachNote(d: D, lead: number, fn: (n: NoteState, u: number, alpha: number, missed: boolean) => void) {
   const { t, f, notes } = d;
@@ -169,46 +169,95 @@ function eachHit(d: D, fn: (n: NoteState, age: number) => void) {
     fn(n, t - n.t);
   }
 }
+/** 色を明るく・暗く */
+const shade = (hex: string, k: number) => {
+  const n = parseInt(hex.slice(1), 16), f = (v: number) => Math.round(k >= 0 ? v + (255 - v) * k : v * (1 + k));
+  return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
+};
 /**
- * ノートはぜんぶ「な」：太い「な」の字（白と濃い色のふちどり）＋後ろにうすい丸（判定の中心が分かるように）。
- * 4分の拍は大きくピンク、ウラ拍は小さく水色。色は画面ごとに変えられる
+ * 音符の絵：つやのある丸いボタンに「な」。毎コマ描くと重いので、色ごとに 1 回だけ描いてためておき、あとは貼るだけにする。
+ * 絵の 1 辺は 160px で、半径 62px が音符のふち
+ */
+const SPR = 160, SPR_R = 62;
+const sprites = new Map<string, HTMLCanvasElement>();
+let spriteFont = false;
+function noteSprite(ch: string, col: string): HTMLCanvasElement {
+  // 字の形が読みこまれたら描きなおす
+  if (!spriteFont && (document as any).fonts?.check?.(`20px 'Mochiy Pop One'`, ch)) { spriteFont = true; sprites.clear(); }
+  const key = ch + col;
+  const hit = sprites.get(key); if (hit) return hit;
+  const cv = document.createElement('canvas'); cv.width = cv.height = SPR;
+  const c = cv.getContext('2d')!, m = SPR / 2, R = SPR_R;
+  c.fillStyle = 'rgba(8,4,24,0.45)'; c.beginPath(); c.arc(m, m + 5, R + 4, 0, Math.PI * 2); c.fill();
+  c.fillStyle = shade(col, -0.62); c.beginPath(); c.arc(m, m, R + 3, 0, Math.PI * 2); c.fill();
+  c.fillStyle = '#fff'; c.beginPath(); c.arc(m, m, R, 0, Math.PI * 2); c.fill();
+  const g = c.createLinearGradient(0, m - R, 0, m + R); g.addColorStop(0, shade(col, 0.34)); g.addColorStop(0.5, col); g.addColorStop(1, shade(col, -0.32));
+  c.fillStyle = g; c.beginPath(); c.arc(m, m, R - 7, 0, Math.PI * 2); c.fill();
+  // 下のふちの照り返し
+  c.save(); c.beginPath(); c.arc(m, m, R - 7, 0, Math.PI * 2); c.clip();
+  c.strokeStyle = shade(col, 0.55); c.globalAlpha = 0.7; c.lineWidth = 6; c.beginPath(); c.arc(m, m - 4, R - 7, 0.25 * Math.PI, 0.75 * Math.PI); c.stroke();
+  c.globalAlpha = 1; c.restore();
+  // 「な」
+  c.font = `900 ${Math.round(R * 1.36)}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
+  c.strokeStyle = shade(col, -0.66); c.lineWidth = 15; c.strokeText(ch, m, m + 5);
+  c.fillStyle = '#fff'; c.fillText(ch, m, m + 5);
+  // 上のつや
+  c.save(); c.beginPath(); c.arc(m, m, R - 8, 0, Math.PI * 2); c.clip();
+  const gl = c.createLinearGradient(0, m - R, 0, m - R * 0.1); gl.addColorStop(0, 'rgba(255,255,255,0.62)'); gl.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = gl; c.beginPath(); c.ellipse(m, m - R * 0.52, R * 0.72, R * 0.36, 0, 0, Math.PI * 2); c.fill(); c.restore();
+  sprites.set(key, cv);
+  return cv;
+}
+/** 光の玉（にじむ光）も貼るだけに */
+const glows = new Map<string, HTMLCanvasElement>();
+function glowSprite(col: string) {
+  const hit = glows.get(col); if (hit) return hit;
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+  const c = cv.getContext('2d')!, g = c.createRadialGradient(32, 32, 0, 32, 32, 32), n = parseInt(col.slice(1), 16), k = `${n >> 16},${(n >> 8) & 255},${n & 255}`;
+  g.addColorStop(0, `rgba(${k},0.9)`); g.addColorStop(0.35, `rgba(${k},0.42)`); g.addColorStop(1, `rgba(${k},0)`);
+  c.fillStyle = g; c.fillRect(0, 0, 64, 64); glows.set(col, cv); return cv;
+}
+function glow(d: D, x: number, y: number, r: number, col: string, alpha: number, squash = 1) {
+  if (alpha <= 0.01) return;
+  ga(d, alpha); d.c.globalCompositeOperation = 'lighter';
+  d.c.drawImage(glowSprite(col), x - r, y - r * squash, r * 2, r * 2 * squash);
+  d.c.globalCompositeOperation = 'source-over';
+}
+/** 判定ごとの色 */
+const JC: Record<string, string> = { perfect: '#ffe14d', great: '#ff7ac2', good: '#6fe0ff' };
+/**
+ * ノートはぜんぶ「な」：つやのある丸に「な」。4分の拍は大きくピンク、ウラ拍は小さく水色。色は画面ごとに変えられる
  */
 function naNote(d: D, x: number, y: number, size: number, o: { strong: boolean; missed: boolean; alpha: number; color?: string; squash?: number; n?: NoteState }) {
   const c = d.c;
   const n = o.n;
-  const col = o.missed ? '#94a3b8' : o.color ?? (o.strong ? accent(d) : '#0ea5e9');
+  const col = o.missed ? '#6b6685' : o.color ?? (o.strong ? accent(d) : '#12a5ef');
   const sq = o.squash ?? 1;
   if (n) {
     size *= n.vel ?? 1;
     if (n.kind === 'hold' && !o.missed) holdTail(d, n, (n.t - d.t) / LEAD_ALL, col, size, o.alpha);
     if (n.power === 'big' && !o.missed) {
       // 大きい「な」：ギザギザの吹き出し
-      ga(d, o.alpha * 0.9);
-      c.fillStyle = '#fb923c'; c.strokeStyle = '#fff'; c.lineWidth = 2;
+      ga(d, o.alpha);
+      c.fillStyle = '#ff9a2e'; c.strokeStyle = '#fff3c4'; c.lineWidth = 2.5; c.lineJoin = 'round';
       c.beginPath();
-      for (let k = 0; k < 20; k++) {
-        const a = (k / 20) * Math.PI * 2 + d.t * 2, r = size * (k % 2 ? 0.62 : 0.88);
+      for (let k = 0; k < 24; k++) {
+        const a = (k / 24) * Math.PI * 2 + d.t * 1.6, r = size * (k % 2 ? 0.76 : 1.02);
         const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r * sq;
         if (k) c.lineTo(px, py); else c.moveTo(px, py);
       }
       c.closePath(); c.fill(); c.stroke();
     } else if (n.power === 'small' && !o.missed) {
       // 小さい「な」：点線の輪
-      ga(d, o.alpha * 0.9);
-      c.save(); c.setLineDash([3, 3]); c.strokeStyle = '#a78bfa'; c.lineWidth = 2;
-      c.beginPath(); c.ellipse(x, y, size * 0.85, size * 0.85 * sq, 0, 0, Math.PI * 2); c.stroke(); c.restore();
+      ga(d, o.alpha);
+      c.save(); c.setLineDash([4, 4]); c.strokeStyle = '#d3bcff'; c.lineWidth = 2;
+      c.beginPath(); c.ellipse(x, y, size * 0.98, size * 0.98 * sq, 0, 0, Math.PI * 2); c.stroke(); c.restore();
     }
   }
-  ga(d, o.alpha * 0.3);
-  c.fillStyle = col; c.beginPath(); c.ellipse(x, y, size * 0.62, size * 0.62 * sq, 0, 0, Math.PI * 2); c.fill();
   ga(d, o.alpha);
-  c.save();
-  c.translate(x, y); if (sq !== 1) c.scale(1, sq); if (d.f.mirror) c.scale(-1, 1);
-  c.font = `900 ${size}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
-  const ch = naChar(d), dy = size * 0.05;
-  c.strokeStyle = 'rgba(15,23,42,0.55)'; c.lineWidth = size * 0.34; c.strokeText(ch, 0, dy);
-  c.strokeStyle = '#fff'; c.lineWidth = size * 0.22; c.strokeText(ch, 0, dy);
-  c.fillStyle = col; c.fillText(ch, 0, dy);
+  const w = (size * 0.74) / SPR_R * SPR;      // 音符のふちの半径＝大きさの 0.74 倍
+  c.save(); c.translate(x, y); if (d.f.mirror) c.scale(-1, 1);
+  c.drawImage(noteSprite(naChar(d), col), -w / 2, -w / 2 * sq, w, w * sq);
   c.restore();
 }
 /**
@@ -236,28 +285,39 @@ function holdTail(d: D, n: NoteState, u0: number, col: string, size: number, alp
     ga(d, alpha * al); c.strokeStyle = color; c.lineCap = 'round'; c.lineJoin = 'round';
     c.beginPath(); pts.forEach((p, k) => { const wv = w * (p.size / Math.max(1, size)); c.lineWidth = Math.max(3, wv); if (k) c.lineTo(p.x, p.y); else c.moveTo(p.x, p.y); }); c.stroke();
   };
-  line(size * 0.62, '#ffffff', 0.85);
-  line(size * 0.42, col, 0.75);
+  line(size * 0.86, 'rgba(8,4,24,0.5)', 1);
+  line(size * 0.7, '#ffffff', 0.95);
+  line(size * 0.5, col, 0.95);
+  line(size * 0.14, '#ffffff', 0.5);
   // しっぽの終わり：「ー」
   const e = pts[pts.length - 1];
   if (u2 <= 1.05) { ga(d, alpha); text(d, 'ー', e.x, e.y, Math.max(12, e.size * 0.7), '#fff', col); }
   c.lineCap = 'butt';
 }
-/** 打った瞬間、判定の場所で「な」がはじける（どの画面でも同じ演出） */
-function naBurst(d: D, x: number, y: number, size: number, age: number, squash = 1) {
-  if (age > 0.4) return;
-  const k = Math.max(0, age) / 0.4;
-  const c = d.c;
-  ga(d, (1 - k) * 0.9);
-  c.strokeStyle = d.f.buzz ? '#fbbf24' : '#f9a8d4'; c.lineWidth = 5 * (1 - k) + 1;
-  c.beginPath(); c.ellipse(x, y, size * (0.55 + 1.3 * k), size * (0.55 + 1.3 * k) * squash, 0, 0, Math.PI * 2); c.stroke();
-  for (let i = 0; i < 6; i++) {          // 小さな「な」が飛び散る
-    const a = (i / 6) * Math.PI * 2 + 0.4, r = size * (0.5 + 1.6 * k);
-    ga(d, (1 - k) * 0.8);
-    text(d, naChar(d), x + Math.cos(a) * r, y + Math.sin(a) * r * squash, Math.max(8, size * 0.32), '#fff', accent(d));
+/**
+ * 打った瞬間、判定の場所で光がはじける（どの画面でも同じ演出）。
+ * まん中の白い光 → 輪が外へ → 光のかけら → 「な」がふくらんで消える。PERFECT は金色で、かけらも多い
+ */
+function naBurst(d: D, x: number, y: number, size: number, age: number, squash = 1, res: string = 'great') {
+  if (age > 0.42) return;
+  const k = Math.max(0, age) / 0.42, e = 1 - (1 - k) ** 3;
+  const c = d.c, col = d.f.buzz ? '#ffe14d' : JC[res] ?? '#ff7ac2', best = res === 'perfect' || d.f.buzz;
+  if (k < 0.45) glow(d, x, y, size * (2.3 + 1.4 * e), col, (1 - k / 0.45) * 0.95, squash);
+  // 輪
+  ga(d, (1 - k) ** 1.4);
+  c.strokeStyle = col; c.lineWidth = Math.max(1, size * 0.26 * (1 - e));
+  c.beginPath(); c.ellipse(x, y, size * (0.6 + 1.5 * e), size * (0.6 + 1.5 * e) * squash, 0, 0, Math.PI * 2); c.stroke();
+  if (best) { ga(d, (1 - k) * 0.8); c.strokeStyle = '#fff'; c.lineWidth = Math.max(1, size * 0.1 * (1 - e)); c.beginPath(); c.ellipse(x, y, size * (0.4 + 2.1 * e), size * (0.4 + 2.1 * e) * squash, 0, 0, Math.PI * 2); c.stroke(); }
+  // 光のかけら（向きは音符ごとに少しちがう）
+  const N = best ? 12 : 7; c.lineCap = 'round';
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * Math.PI * 2 + (x + y) * 0.7, long = i % 2 ? 1 : 0.7, r0 = size * (0.7 + 1.5 * e * long), r1 = r0 + size * 0.55 * (1 - k) * long;
+    ga(d, 1 - k); c.strokeStyle = i % 3 ? col : '#fff'; c.lineWidth = Math.max(1, size * 0.13 * (1 - k));
+    c.beginPath(); c.moveTo(x + Math.cos(a) * r0, y + Math.sin(a) * r0 * squash); c.lineTo(x + Math.cos(a) * r1, y + Math.sin(a) * r1 * squash); c.stroke();
   }
-  ga(d, 1 - k);
-  text(d, naChar(d), x, y - size * 0.25 * k, size * (1 + 0.6 * k), '#fff', accent(d));
+  c.lineCap = 'butt';
+  ga(d, (1 - k) ** 1.6);
+  text(d, naChar(d), x, y - size * 0.5 * e, size * (1.05 + 0.5 * e), '#fff', best ? '#b45309' : '#8a1a5c');
 }
 function eachBurn(d: D, lead: number, fn: (b: BurnState, u0: number, u1: number, active: boolean) => void) {
   const { t } = d;
@@ -272,6 +332,32 @@ function burnFill(d: D, b: BurnState, y0: number, y1: number) {
   const g = d.c.createLinearGradient(0, y0, 0, y1);
   g.addColorStop(0, b.fueled ? '#7f1d1d' : '#ef4444'); g.addColorStop(1, b.fueled ? '#450a0a' : '#b91c1c');
   return g;
+}
+/** 当たったレーンが、下から上へ光る */
+function beamUp(d: D, x: number, y: number, w: number, h: number, age: number, res: string) {
+  if (age > 0.28) return;
+  const n = parseInt((JC[res] ?? '#ff7ac2').slice(1), 16), k = 1 - Math.max(0, age) / 0.28, g = d.c.createLinearGradient(0, y, 0, y + h), q = `${n >> 16},${(n >> 8) & 255},${n & 255}`;
+  g.addColorStop(0, `rgba(${q},0)`); g.addColorStop(1, `rgba(${q},0.75)`);
+  ga(d, k); d.c.fillStyle = g; d.c.fillRect(x, y, w, h);
+}
+/** 譜面の台：濃い紺のガラス＋光るふち（ぼかしは使わず、太い線を重ねて光らせる） */
+function board(d: D, x: number, y: number, w: number, h: number, r: number, col = '#a24bff', a = 0.84) {
+  const c = d.c;
+  ga(d, a); c.fillStyle = '#0f0a26'; roundRect(c, x, y, w, h, r); c.fill();
+  edge(d, () => roundRect(c, x, y, w, h, r), d.f.buzz ? '#ffd24a' : col);
+}
+function edge(d: D, path: () => void, col: string, w = 2.5) {
+  const c = d.c, p = d.pulse;
+  ga(d, 0.22 + 0.3 * p); c.strokeStyle = col; c.lineWidth = w * 3.2; path(); c.stroke();
+  ga(d, 1); c.strokeStyle = col; c.lineWidth = w; path(); c.stroke();
+}
+/** 判定の目印：この輪に重なったら押す */
+function target(d: D, x: number, y: number, r: number, col: string, squash = 1) {
+  const c = d.c, q = 1 + 0.07 * Math.max(0, 1 - d.beatPh * 4) + 0.14 * d.pulse;
+  glow(d, x, y, r * 2.1, col, 0.3 + 0.5 * d.pulse, squash);
+  ga(d, 1); c.fillStyle = 'rgba(15,10,38,0.75)'; c.beginPath(); c.ellipse(x, y, r * q, r * q * squash, 0, 0, Math.PI * 2); c.fill();
+  c.strokeStyle = '#fff'; c.lineWidth = 4; c.stroke();
+  c.strokeStyle = col; c.lineWidth = 2.5; c.beginPath(); c.ellipse(x, y, r * q - 4.5, (r * q - 4.5) * squash, 0, 0, Math.PI * 2); c.stroke();
 }
 const beatsInView = (d: D, lead: number) => {
   const out: number[] = [];
@@ -290,16 +376,14 @@ function drawLane(d: D) {
   const jx = Math.max(64, W * 0.16);
   const span = W - jx - 16;
   const xAt = (u: number) => jx + u * span;
-  const laneH = Math.min(78, H - 18);
+  const laneH = Math.min(82, H - 18);
 
-  ga(d, 1);
-  c.fillStyle = f.buzz ? 'rgba(255,240,250,0.92)' : 'rgba(255,255,255,0.9)';
-  c.strokeStyle = f.buzz ? '#f59e0b' : '#f472b6'; c.lineWidth = 4;
-  roundRect(c, 6, cy - laneH / 2, W - 12, laneH, laneH / 2); c.fill(); c.stroke();
-
-  c.strokeStyle = 'rgba(236,72,153,0.12)'; c.lineWidth = 2;
+  board(d, 6, cy - laneH / 2, W - 12, laneH, laneH / 2, '#ff4fa3');
+  // 進む向きの光の筋（右から左へ）
+  { const g = c.createLinearGradient(jx, 0, W, 0); g.addColorStop(0, 'rgba(255,79,163,0.34)'); g.addColorStop(0.5, 'rgba(162,75,255,0.14)'); g.addColorStop(1, 'rgba(63,216,255,0.1)'); ga(d, 1); c.fillStyle = g; roundRect(c, 10, cy - laneH / 2 + 5, W - 20, laneH - 10, (laneH - 10) / 2); c.fill(); }
   for (const bt of beatsInView(d, LEAD)) {
-    const x = xAt((bt - d.t) / LEAD);
+    const x = xAt((bt - d.t) / LEAD), bar = Math.round((bt - 0.36) / BEAT) % 4 === 1;
+    ga(d, bar ? 0.5 : 0.2); c.strokeStyle = '#fff'; c.lineWidth = 2;
     c.beginPath(); c.moveTo(x, cy - laneH / 2 + 8); c.lineTo(x, cy + laneH / 2 - 8); c.stroke();
   }
 
@@ -317,20 +401,15 @@ function drawLane(d: D) {
     if (xb - xa > c.measureText(burnLabel(b)).width + 10) text(d, burnLabel(b), (xa + xb) / 2, cy - 4, active ? 22 : 18, '#fff');
   });
 
-  const r0 = 30 + 3 * Math.max(0, 1 - d.beatPh * 4) + 6 * pulse;
-  c.fillStyle = accent(d);
-  c.beginPath(); c.arc(jx, cy, r0, 0, Math.PI * 2); c.fill();
-  c.strokeStyle = '#fff'; c.lineWidth = 5; c.stroke();
-  text(d, naChar(d) + '！', jx, cy + 1, 22, '#fff');
-  if (pulse > 0) {
-    c.strokeStyle = `rgba(255,255,255,${pulse})`; c.lineWidth = 4;
-    c.beginPath(); c.arc(jx, cy, r0 + 16 * (1 - pulse), 0, Math.PI * 2); c.stroke();
-  }
+  ga(d, 1);
+  target(d, jx, cy, 29, accent(d));
+  text(d, naChar(d) + '！', jx, cy + 1, 17, '#fff', '#7a1450');
+  void pulse;
 
   eachNote(d, LEAD, (n, u, a, missed) => {
     naNote(d, xAt(u), cy, n.strong ? 34 : 25, { n, strong: n.strong, missed, alpha: a });
   });
-  eachHit(d, (_n, age) => naBurst(d, jx, cy, 36, age));
+  eachHit(d, (n, age) => naBurst(d, jx, cy, 36, age, 1, n.res!));
   void f;
 }
 
@@ -344,11 +423,10 @@ function drawFall(d: D) {
   const top = 6, jy = H * 0.82;
   const yAt = (u: number) => jy - u * (jy - top);
 
-  ga(d, 0.62);   // うしろの演出が透けて見えるように
-  c.fillStyle = '#0b1020';
-  roundRect(c, x0 - 8, 0, PW + 16, H, 14); c.fill();
+  board(d, x0 - 8, 2, PW + 16, H - 4, 14, '#3fd8ff');
+  ga(d, 1);
   for (let k = 0; k < 7; k++) {
-    c.fillStyle = k % 2 ? 'rgba(56,189,248,0.08)' : 'rgba(255,255,255,0.05)';
+    c.fillStyle = k % 2 ? 'rgba(63,216,255,0.13)' : 'rgba(255,255,255,0.05)';
     c.fillRect(x0 + k * lw, top, lw, jy - top);
   }
   c.strokeStyle = 'rgba(255,255,255,0.13)'; c.lineWidth = 1;
@@ -366,16 +444,15 @@ function drawFall(d: D) {
   });
 
   // 判定の線
-  ga(d, 1);
-  c.save(); c.shadowColor = f.buzz ? '#f59e0b' : '#ef4444'; c.shadowBlur = 14 + 16 * pulse;
-  c.fillStyle = f.buzz ? '#f59e0b' : '#ef4444';
-  c.fillRect(x0, jy - 3 - 2 * pulse, PW, 6 + 4 * pulse);
-  c.restore();
+  { const jc = f.buzz ? '#ffd24a' : '#ff3f6e';
+    ga(d, 0.35 + 0.4 * pulse); c.fillStyle = jc; c.fillRect(x0, jy - 9 - 4 * pulse, PW, 18 + 8 * pulse);
+    ga(d, 1); c.fillRect(x0, jy - 3, PW, 6); c.fillStyle = '#fff'; c.fillRect(x0, jy - 1, PW, 2); }
   // 鍵盤
   for (let k = 0; k < 7; k++) {
-    c.fillStyle = k % 2 ? '#38bdf8' : '#f1f5f9';
-    ga(d, 0.75 + 0.25 * pulse);
-    roundRect(c, x0 + k * lw + 3, jy + 10, lw - 6, Math.max(14, H - jy - 18), 4); c.fill();
+    ga(d, 1);
+    const ky = jy + 12, kh = Math.max(14, H - jy - 24);
+    c.fillStyle = k % 2 ? '#1673a8' : '#8b86a8'; roundRect(c, x0 + k * lw + 3, ky + 5, lw - 6, kh, 5); c.fill();
+    c.fillStyle = k % 2 ? '#3fc6ff' : '#f6f4ff'; roundRect(c, x0 + k * lw + 3, ky + 3 * pulse, lw - 6, kh, 5); c.fill();
   }
   ga(d, 1);
   text(d, naChar(d) + '！', x0 - 8 > 34 ? x0 - 26 : W / 2, x0 - 8 > 34 ? jy : jy + (H - jy) / 2 + 2, 15, '#fff', accent(d));
@@ -385,7 +462,7 @@ function drawFall(d: D) {
     const lane = laneOf(n.i, 7);
     naNote(d, x0 + lw * (lane + 0.5), yAt(u), n.strong ? ns : ns * 0.8, { n, strong: n.strong, missed, alpha: a });
   });
-  eachHit(d, (n, age) => naBurst(d, x0 + lw * (laneOf(n.i, 7) + 0.5), jy, ns, age));
+  eachHit(d, (n, age) => { const x = x0 + lw * (laneOf(n.i, 7) + 0.5); beamUp(d, x - lw / 2, top, lw, jy - top, age, n.res!); naBurst(d, x, jy, ns, age, 1, n.res!); });
 }
 
 /* ============================================================
@@ -398,10 +475,11 @@ function drawDrum(d: D) {
   const jx = Math.max(70, W * 0.17);
   const xAt = (u: number) => jx + u * (W - jx - 12);
 
-  ga(d, 0.72);
-  c.fillStyle = '#292524'; c.fillRect(0, cy - bandH / 2, W, bandH);
-  ga(d, 0.95);
-  c.fillStyle = '#ea580c'; c.fillRect(0, cy - bandH / 2 - 5, W, 5); c.fillRect(0, cy + bandH / 2, W, 5);
+  ga(d, 0.9);
+  c.fillStyle = '#1f130f'; c.fillRect(0, cy - bandH / 2, W, bandH);
+  { const g = c.createLinearGradient(0, cy - bandH / 2, 0, cy + bandH / 2); g.addColorStop(0, 'rgba(255,120,40,0.34)'); g.addColorStop(0.3, 'rgba(255,120,40,0)'); g.addColorStop(0.7, 'rgba(255,120,40,0)'); g.addColorStop(1, 'rgba(255,120,40,0.34)'); c.fillStyle = g; c.fillRect(0, cy - bandH / 2, W, bandH); }
+  ga(d, 1);
+  c.fillStyle = '#ff7a1f'; c.fillRect(0, cy - bandH / 2 - 5, W, 5); c.fillRect(0, cy + bandH / 2, W, 5);
   c.strokeStyle = 'rgba(255,255,255,0.08)'; c.lineWidth = 2;
   for (const bt of beatsInView(d, LEAD)) { const x = xAt((bt - d.t) / LEAD); c.beginPath(); c.moveTo(x, cy - bandH / 2); c.lineTo(x, cy + bandH / 2); c.stroke(); }
 
@@ -415,8 +493,11 @@ function drawDrum(d: D) {
 
   // 太鼓の面
   const R = 36 + 5 * pulse;
-  c.fillStyle = '#7c2d12'; c.beginPath(); c.arc(jx, cy, R + 8, 0, Math.PI * 2); c.fill();
-  c.fillStyle = '#fef3c7'; c.beginPath(); c.arc(jx, cy, R, 0, Math.PI * 2); c.fill();
+  glow(d, jx, cy, R * 2, '#ff9a2e', 0.25 + 0.6 * pulse); ga(d, 1);
+  c.fillStyle = '#5a1a0c'; c.beginPath(); c.arc(jx, cy, R + 10, 0, Math.PI * 2); c.fill();
+  c.strokeStyle = '#ffb35c'; c.lineWidth = 2.5; c.stroke();
+  for (let k = 0; k < 14; k++) { const a = (k / 14) * Math.PI * 2; c.fillStyle = '#ffd9a0'; c.beginPath(); c.arc(jx + Math.cos(a) * (R + 5), cy + Math.sin(a) * (R + 5), 1.8, 0, Math.PI * 2); c.fill(); }
+  c.fillStyle = '#fff1cf'; c.beginPath(); c.arc(jx, cy, R, 0, Math.PI * 2); c.fill();
   c.strokeStyle = '#d6d3d1'; c.lineWidth = 3; c.beginPath(); c.arc(jx, cy, R * 0.62, 0, Math.PI * 2); c.stroke();
   text(d, naChar(d), jx, cy + 1, 22, '#7c2d12');
   if (pulse > 0) { c.strokeStyle = `rgba(253,186,116,${pulse})`; c.lineWidth = 5; c.beginPath(); c.arc(jx, cy, R + 14 + 14 * (1 - pulse), 0, Math.PI * 2); c.stroke(); }
@@ -426,22 +507,24 @@ function drawDrum(d: D) {
   eachNote(d, LEAD, (n, u, a, m) => list.push([n, u, a, m]));
   for (let k = list.length - 1; k >= 0; k--) {
     const [n, u, a, missed] = list[k];
-    naNote(d, xAt(u), cy, n.strong ? 40 : 28, { n, strong: n.strong, missed, alpha: a, color: n.strong ? '#ef4444' : '#3b82f6' });
+    naNote(d, xAt(u), cy, n.strong ? 40 : 28, { n, strong: n.strong, missed, alpha: a, color: n.strong ? '#f2352f' : '#2f8cff' });
   }
-  eachHit(d, (_n, age) => naBurst(d, jx, cy, 38, age));
+  eachHit(d, (n, age) => naBurst(d, jx, cy, 38, age, 1, n.res!));
 }
 
 /* ============================================================
  * 4. リング（まん中から外の輪へ）
  * ============================================================ */
 function drawRing(d: D) {
-  const { c, W, H, t, pulse } = d;
+  const { c, W, H, t, f, pulse } = d;
   const LEAD = LEAD_ALL;
   const cx = W / 2, cy = H / 2, R = Math.min(W, H) * 0.42, hub = Math.max(22, R * 0.17);
   const ang = (k: number) => -Math.PI / 2 + (k + 0.5) * (Math.PI / 4);
 
-  ga(d, 0.58);
-  c.fillStyle = '#0f172a'; c.beginPath(); c.arc(cx, cy, R + 20, 0, Math.PI * 2); c.fill();
+  ga(d, 0.84);
+  c.fillStyle = '#0f0a26'; c.beginPath(); c.arc(cx, cy, R + 22, 0, Math.PI * 2); c.fill();
+  edge(d, () => { c.beginPath(); c.arc(cx, cy, R + 22, 0, Math.PI * 2); }, f.buzz ? '#ffd24a' : '#a24bff', 2);
+  glow(d, cx, cy, R * 0.9, '#a24bff', 0.3 + 0.35 * pulse);
   ga(d, 0.9);
   c.strokeStyle = 'rgba(255,255,255,0.1)'; c.lineWidth = 2;
   for (let k = 0; k < 8; k++) { c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + Math.cos(ang(k)) * R, cy + Math.sin(ang(k)) * R); c.stroke(); }
@@ -463,8 +546,8 @@ function drawRing(d: D) {
   c.strokeStyle = '#fff'; c.lineWidth = 6 + 4 * pulse; c.beginPath(); c.arc(cx, cy, R, 0, Math.PI * 2); c.stroke();
   for (let k = 0; k < 8; k++) {
     const x = cx + Math.cos(ang(k)) * (R + 13), y = cy + Math.sin(ang(k)) * (R + 13);
-    c.fillStyle = '#f472b6'; c.strokeStyle = '#fff'; c.lineWidth = 3;
-    c.beginPath(); c.arc(x, y, 9, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.fillStyle = k % 2 ? '#3fd8ff' : '#ff4fa3'; c.strokeStyle = '#fff'; c.lineWidth = 3;
+    c.beginPath(); c.arc(x, y, 9 + 2 * pulse, 0, Math.PI * 2); c.fill(); c.stroke();
   }
   c.fillStyle = accent(d); c.beginPath(); c.arc(cx, cy, hub, 0, Math.PI * 2); c.fill();
   text(d, naChar(d), cx, cy + 1, Math.round(hub * 0.9), '#fff');
@@ -474,9 +557,9 @@ function drawRing(d: D) {
     const r = hub + (R - hub) * (1 - u);
     const x = cx + Math.cos(ang(k)) * r, y = cy + Math.sin(ang(k)) * r;
     const grow = Math.max(0, Math.min(1, 1 - u));
-    naNote(d, x, y, (n.strong ? 16 : 12) + (n.strong ? 16 : 11) * grow, { n, strong: n.strong, missed, alpha: a });
+    naNote(d, x, y, (n.strong ? 15 : 12) + (n.strong ? 18 : 13) * grow, { n, strong: n.strong, missed, alpha: a });
   });
-  eachHit(d, (n, age) => { const k = laneOf(n.i, 8); naBurst(d, cx + Math.cos(ang(k)) * R, cy + Math.sin(ang(k)) * R, 30, age); });
+  eachHit(d, (n, age) => { const k = laneOf(n.i, 8); naBurst(d, cx + Math.cos(ang(k)) * R, cy + Math.sin(ang(k)) * R, 30, age, 1, n.res!); });
 }
 
 /* ============================================================
@@ -496,9 +579,9 @@ function drawHighway(d: D) {
   };
   const sFar = 0.22, sNear = Math.min(1.16, (H - vpY) / (jy - vpY));
 
-  ga(d, 0.7);
+  ga(d, 0.9);
   const g = c.createLinearGradient(0, yOf(sFar), 0, H);
-  g.addColorStop(0, 'rgba(30,27,75,0.2)'); g.addColorStop(0.4, '#1e1b4b'); g.addColorStop(1, '#312e81');
+  g.addColorStop(0, 'rgba(20,12,56,0.1)'); g.addColorStop(0.35, '#140c38'); g.addColorStop(1, '#2a1560');
   c.fillStyle = g; quad(sFar, sNear, -1, 1); c.fill();
   // 拍の線
   c.strokeStyle = 'rgba(167,139,250,0.35)'; c.lineWidth = 2;
@@ -506,10 +589,7 @@ function drawHighway(d: D) {
   // レーンの線と縁
   c.strokeStyle = 'rgba(165,243,252,0.25)'; c.lineWidth = 1.5;
   for (const r of [-0.5, 0, 0.5]) { c.beginPath(); c.moveTo(xOf(sFar, r), yOf(sFar)); c.lineTo(xOf(sNear, r), yOf(sNear)); c.stroke(); }
-  c.save(); c.shadowColor = '#22d3ee'; c.shadowBlur = 12;
-  c.strokeStyle = '#67e8f9'; c.lineWidth = 3;
-  for (const r of [-1, 1]) { c.beginPath(); c.moveTo(xOf(sFar, r), yOf(sFar)); c.lineTo(xOf(sNear, r), yOf(sNear)); c.stroke(); }
-  c.restore();
+  for (const r of [-1, 1]) edge(d, () => { c.beginPath(); c.moveTo(xOf(sFar, r), yOf(sFar)); c.lineTo(xOf(sNear, r), yOf(sNear)); }, f.buzz ? '#ffd24a' : '#3fd8ff', 3);
 
   eachBurn(d, LEAD, (b, u0, u1, active) => {
     const s0 = Math.max(sFar, sOf(u1)), s1 = Math.min(sNear, sOf(u0));
@@ -521,12 +601,10 @@ function drawHighway(d: D) {
     void active;
   });
 
-  // 判定の線
+  // 判定の線（4 つの受け皿）
+  edge(d, () => { c.beginPath(); c.moveTo(xOf(1, -1.02), jy); c.lineTo(xOf(1, 1.02), jy); }, f.buzz ? '#ffd24a' : '#ff7ae0', 5);
+  for (let k = 0; k < 4; k++) { ga(d, 0.8); c.strokeStyle = '#fff'; c.lineWidth = 2.5; c.beginPath(); c.ellipse(xOf(1, -1 + (k + 0.5) * 0.5), jy, 33 + 3 * pulse, (33 + 3 * pulse) * 0.72, 0, 0, Math.PI * 2); c.stroke(); }
   ga(d, 1);
-  c.save(); c.shadowColor = f.buzz ? '#f59e0b' : '#f0abfc'; c.shadowBlur = 16 + 18 * pulse;
-  c.strokeStyle = f.buzz ? '#fbbf24' : '#f0abfc'; c.lineWidth = 6 + 3 * pulse;
-  c.beginPath(); c.moveTo(xOf(1, -1.02), jy); c.lineTo(xOf(1, 1.02), jy); c.stroke();
-  c.restore();
   text(d, naChar(d) + '！', cx, Math.min(H - 12, jy + 22), 15, '#fff', accent(d));
 
   const list: [NoteState, number, number, boolean][] = [];
@@ -538,9 +616,9 @@ function drawHighway(d: D) {
     if (s1 < sFar) continue;
     const rel = -1 + (lane + 0.5) * 0.5;
     // 奥ほど小さく、少しつぶれる（道に寝ている「な」）
-    naNote(d, xOf(s1, rel), yOf(s1), (n.strong ? 46 : 36) * s1, { n, strong: n.strong, missed, alpha: a * Math.min(1, (s1 - sFar) / 0.12), color: n.strong ? '#e879f9' : '#22d3ee', squash: 0.72 });
+    naNote(d, xOf(s1, rel), yOf(s1), (n.strong ? 46 : 36) * s1, { n, strong: n.strong, missed, alpha: a * Math.min(1, (s1 - sFar) / 0.12), color: n.strong ? '#f03fd0' : '#12a5ef', squash: 0.72 });
   }
-  eachHit(d, (n, age) => naBurst(d, xOf(1, -1 + (laneOf(n.i, 4) + 0.5) * 0.5), jy, 40, age, 0.72));
+  eachHit(d, (n, age) => naBurst(d, xOf(1, -1 + (laneOf(n.i, 4) + 0.5) * 0.5), jy, 40, age, 0.72, n.res!));
 }
 
 /* ============================================================
@@ -552,14 +630,13 @@ function drawPanel(d: D) {
   const G = Math.min(W * 0.8, H * 0.94, 340), x0 = (W - G) / 2, y0 = (H - G) / 2, gap = 7, cs = (G - gap * 3) / 4;
   const cell = (k: number) => ({ x: x0 + (k % 4) * (cs + gap), y: y0 + Math.floor(k / 4) * (cs + gap) });
 
-  ga(d, 0.5);
-  c.fillStyle = '#0f172a'; roundRect(c, x0 - 10, y0 - 10, G + 20, G + 20, 16); c.fill();
+  board(d, x0 - 10, y0 - 10, G + 20, G + 20, 18, '#a24bff');
   for (let k = 0; k < 16; k++) {
     const p = cell(k);
-    ga(d, 0.55);
-    c.fillStyle = '#1e293b'; roundRect(c, p.x, p.y, cs, cs, 10); c.fill();
-    ga(d, 0.9);
-    c.strokeStyle = '#334155'; c.lineWidth = 2; c.stroke();
+    ga(d, 1);
+    c.fillStyle = '#17103a'; roundRect(c, p.x, p.y + 3, cs, cs, 11); c.fill();
+    c.fillStyle = '#2b2060'; roundRect(c, p.x, p.y, cs, cs - 2, 11); c.fill();
+    c.strokeStyle = 'rgba(255,255,255,0.14)'; c.lineWidth = 1.5; c.stroke();
   }
   // 今打った所を光らせる
   for (const n of d.notes) {
@@ -575,20 +652,20 @@ function drawPanel(d: D) {
     const p = cell(laneOf(n.i, 16));
     const k = Math.max(0, Math.min(1, 1 - u));
     const sz = cs * (0.2 + 0.8 * k);
-    const col = missed ? '#64748b' : n.strong ? accent(d) : '#0ea5e9';
+    const col = missed ? '#6b6685' : n.strong ? accent(d) : '#12a5ef';
     ga(d, a * (0.2 + 0.25 * k));
     c.fillStyle = col;
     roundRect(c, p.x + (cs - sz) / 2, p.y + (cs - sz) / 2, sz, sz, 8 * k + 2); c.fill();
     ga(d, a * (0.5 + 0.5 * k));
     c.strokeStyle = col; c.lineWidth = 3; c.stroke();
-    naNote(d, p.x + cs / 2, p.y + cs / 2, cs * (0.34 + 0.3 * k), { n, strong: n.strong, missed, alpha: a, color: col });
+    naNote(d, p.x + cs / 2, p.y + cs / 2, cs * (0.26 + 0.34 * k), { n, strong: n.strong, missed, alpha: a, color: col });
     // 外枠：ここまで広がったら
     ga(d, a * 0.6);
     c.strokeStyle = n.strong ? '#f9a8d4' : '#7dd3fc'; c.lineWidth = 2;
     roundRect(c, p.x + 3, p.y + 3, cs - 6, cs - 6, 8); c.stroke();
   });
 
-  eachHit(d, (n, age) => { const p = cell(laneOf(n.i, 16)); naBurst(d, p.x + cs / 2, p.y + cs / 2, cs * 0.55, age); });
+  eachHit(d, (n, age) => { const p = cell(laneOf(n.i, 16)); naBurst(d, p.x + cs / 2, p.y + cs / 2, cs * 0.5, age, 1, n.res!); });
 
   eachBurn(d, LEAD, (b, u0, _u1, active) => {
     const k = active ? 1 : Math.max(0, Math.min(1, 1 - u0));
@@ -619,9 +696,8 @@ function drawStep(d: D) {
   const yAt = (u: number) => ry + u * (H - ry);
   const size = Math.min(lw * 0.82, 62);
 
-  ga(d, 0.6);
-  c.fillStyle = 'rgba(15,23,42,0.88)'; roundRect(c, x0 - 8, 0, AW + 16, H, 14); c.fill();
-  ga(d, 0.85);
+  board(d, x0 - 8, 2, AW + 16, H - 4, 16, '#ff4fa3');
+  ga(d, 1);
   c.strokeStyle = 'rgba(255,255,255,0.12)'; c.lineWidth = 2;
   for (const bt of beatsInView(d, LEAD)) { const y = yAt((bt - d.t) / LEAD); c.beginPath(); c.moveTo(x0, y); c.lineTo(x0 + AW, y); c.stroke(); }
 
@@ -638,24 +714,24 @@ function drawStep(d: D) {
   for (let k = 0; k < 4; k++) {
     const x = x0 + lw * (k + 0.5);
     arrowPath(c, x, ry, size * (1 + 0.08 * Math.max(0, 1 - d.beatPh * 4) + 0.12 * pulse), ROT[k]);
-    c.fillStyle = 'rgba(148,163,184,0.25)'; c.fill();
-    c.strokeStyle = pulse > 0 ? '#fff' : '#cbd5e1'; c.lineWidth = 3; c.stroke();
+    c.fillStyle = ['rgba(255,79,163,0.35)', 'rgba(63,216,255,0.35)', 'rgba(255,210,74,0.35)', 'rgba(162,75,255,0.4)'][k]; c.fill();
+    c.lineJoin = 'round'; c.strokeStyle = pulse > 0 ? '#fff' : '#e7e0ff'; c.lineWidth = 3; c.stroke();
   }
   text(d, naChar(d) + '！', x0 - 8 > 34 ? x0 - 26 : W / 2, x0 - 8 > 34 ? ry : ry - size * 0.75, 15, '#fff', accent(d));
 
   eachNote(d, LEAD, (n, u, a, missed) => {
     const k = laneOf(n.i, 4);
     const x = x0 + lw * (k + 0.5), y = yAt(u);
-    const col = missed ? '#94a3b8' : n.strong ? '#f43f5e' : '#3b82f6';
+    const col = missed ? '#6b6685' : ['#ff4fa3', '#12a5ef', '#f5a400', '#9a4dff'][k];
     // 向きを示す小さな矢じり（な の外側）
     ga(d, a);
     c.save(); c.translate(x, y); c.rotate(ROT[k]);
-    c.beginPath(); c.moveTo(0, -size * 0.62); c.lineTo(size * 0.2, -size * 0.4); c.lineTo(-size * 0.2, -size * 0.4); c.closePath();
+    c.beginPath(); c.moveTo(0, -size * 0.8); c.lineTo(size * 0.26, -size * 0.46); c.lineTo(-size * 0.26, -size * 0.46); c.closePath();
     c.fillStyle = col; c.fill(); c.strokeStyle = '#fff'; c.lineWidth = 2; c.stroke();
     c.restore();
     naNote(d, x, y, n.strong ? size * 0.78 : size * 0.64, { n, strong: n.strong, missed, alpha: a, color: col });
   });
-  eachHit(d, (n, age) => naBurst(d, x0 + lw * (laneOf(n.i, 4) + 0.5), ry, size * 0.7, age));
+  eachHit(d, (n, age) => naBurst(d, x0 + lw * (laneOf(n.i, 4) + 0.5), ry, size * 0.62, age, 1, n.res!));
 }
 
 /* ============================================================
@@ -672,11 +748,13 @@ function drawRail(d: D) {
     for (let i = 0; i <= n; i++) { const p = P(s0 + (s1 - s0) * (i / n)); if (i) c.lineTo(p.x, p.y); else c.moveTo(p.x, p.y); }
   };
 
-  ga(d, 0.9);
+  ga(d, 1);
   c.lineCap = 'round'; c.lineJoin = 'round';
-  c.strokeStyle = 'rgba(30,27,75,0.85)'; c.lineWidth = 20; path(0, 1); c.stroke();
-  c.save(); c.shadowColor = '#22d3ee'; c.shadowBlur = 10;
-  c.strokeStyle = '#67e8f9'; c.lineWidth = 3; c.setLineDash([14, 10]); c.lineDashOffset = -t * 220; path(0, 1); c.stroke();
+  c.strokeStyle = 'rgba(63,216,255,0.3)'; c.lineWidth = 32; path(0, 1); c.stroke();
+  c.strokeStyle = '#3fd8ff'; c.lineWidth = 25; path(0, 1); c.stroke();
+  c.strokeStyle = '#140c38'; c.lineWidth = 20; path(0, 1); c.stroke();
+  c.save();
+  c.strokeStyle = '#8fecff'; c.lineWidth = 3; c.setLineDash([14, 10]); c.lineDashOffset = -t * 220; path(0, 1); c.stroke();
   c.restore(); c.setLineDash([]);
 
   eachBurn(d, LEAD, (b, u0, u1, active) => {
@@ -690,25 +768,24 @@ function drawRail(d: D) {
 
   // 的
   ga(d, 1);
-  const R = 26 + 5 * pulse;
-  c.fillStyle = accent(d); c.beginPath(); c.arc(x0, cy, R, 0, Math.PI * 2); c.fill();
-  c.strokeStyle = '#fff'; c.lineWidth = 4; c.stroke();
+  const R = 26 + 4 * pulse;
+  target(d, x0, cy, R, accent(d));
   c.save(); c.strokeStyle = '#a5f3fc'; c.lineWidth = 3; c.setLineDash([8, 7]); c.lineDashOffset = t * 40;
   c.beginPath(); c.arc(x0, cy, R + 10, 0, Math.PI * 2); c.stroke(); c.restore(); c.setLineDash([]);
-  text(d, naChar(d) + '！', x0, cy + 1, 18, '#fff');
+  text(d, naChar(d) + '！', x0, cy + 1, 16, '#fff', '#7a1450');
 
   eachNote(d, LEAD, (n, u, a, missed) => {
     const p = P(u);
-    naNote(d, p.x, p.y, n.strong ? 32 : 24, { n, strong: n.strong, missed, alpha: a, color: n.strong ? undefined : '#06b6d4' });
+    naNote(d, p.x, p.y, n.strong ? 32 : 24, { n, strong: n.strong, missed, alpha: a, color: n.strong ? undefined : '#12a5ef' });
   });
-  eachHit(d, (_n, age) => naBurst(d, x0, cy, 34, age));
+  eachHit(d, (n, age) => naBurst(d, x0, cy, 34, age, 1, n.res!));
 }
 
 /* ============================================================
  * 9. ポップ（9 色のボタンに玉が落ちてくる）
  * ============================================================ */
-const POP_COLORS_DEEP = ['#ec4899', '#f97316', '#eab308', '#84cc16', '#10b981', '#0ea5e9', '#6366f1', '#a855f7', '#f43f5e'];
-const POP_COLORS = ['#f9a8d4', '#fdba74', '#fde047', '#bef264', '#6ee7b7', '#7dd3fc', '#a5b4fc', '#d8b4fe', '#fda4af'];
+const POP_COLORS_DEEP = ['#f0348f', '#f4731a', '#e0a100', '#69b80a', '#0fae78', '#12a5ef', '#5b62f0', '#a046f5', '#f23d5c'];
+const POP_COLORS = ['#ff6fb5', '#ff9a4d', '#ffd84d', '#a8e84d', '#3fe0a4', '#4fc8ff', '#8f9bff', '#c98bff', '#ff7f92'];
 function drawPop(d: D) {
   const { c, W, H, pulse } = d;
   const LEAD = LEAD_ALL;
@@ -716,11 +793,10 @@ function drawPop(d: D) {
   const yAt = (u: number) => by - u * (by - 4);
   const br = Math.min(lw * 0.46, 22);
 
-  ga(d, 0.55);
-  c.fillStyle = '#fff'; roundRect(c, x0 - 6, 0, PW + 12, H, 18); c.fill();
-  for (let k = 0; k < 9; k++) { c.fillStyle = POP_COLORS[k]; ga(d, 0.22); c.fillRect(x0 + k * lw + 1, 4, lw - 2, by - 4); }
+  board(d, x0 - 4, 2, PW + 8, H - 4, 18, '#ffd24a');
+  for (let k = 0; k < 9; k++) { c.fillStyle = POP_COLORS[k]; ga(d, 0.16); c.fillRect(x0 + k * lw + 1, 4, lw - 2, by - 4); }
   ga(d, 1);
-  c.strokeStyle = 'rgba(100,116,139,0.18)'; c.lineWidth = 2;
+  c.strokeStyle = 'rgba(255,255,255,0.14)'; c.lineWidth = 2;
   for (const bt of beatsInView(d, LEAD)) { const y = yAt((bt - d.t) / LEAD); c.beginPath(); c.moveTo(x0, y); c.lineTo(x0 + PW, y); c.stroke(); }
 
   eachBurn(d, LEAD, (b, u0, u1, active) => {
@@ -736,8 +812,10 @@ function drawPop(d: D) {
     const x = x0 + lw * (k + 0.5);
     ga(d, 1);
     c.fillStyle = 'rgba(15,23,42,0.25)'; c.beginPath(); c.ellipse(x, by + br * 0.35, br, br * 0.8, 0, 0, Math.PI * 2); c.fill();
-    c.fillStyle = POP_COLORS[k]; c.beginPath(); c.arc(x, by - 2 * pulse, br, 0, Math.PI * 2); c.fill();
-    c.strokeStyle = '#fff'; c.lineWidth = 3; c.stroke();
+    c.fillStyle = POP_COLORS_DEEP[k]; c.beginPath(); c.arc(x, by + 3, br, 0, Math.PI * 2); c.fill();
+    c.fillStyle = POP_COLORS[k]; c.beginPath(); c.arc(x, by - 2 + 3 * pulse, br, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = '#fff'; c.lineWidth = 2.5; c.stroke();
+    ga(d, 0.6); c.fillStyle = '#fff'; c.beginPath(); c.ellipse(x, by - 2 + 3 * pulse - br * 0.45, br * 0.5, br * 0.22, 0, 0, Math.PI * 2); c.fill();
   }
   text(d, naChar(d) + '！', W / 2, Math.min(H - 10, by + br + 14), 14, '#fff', accent(d));
 
@@ -747,7 +825,7 @@ function drawPop(d: D) {
     const sz = Math.min(lw * 1.05, 36);
     naNote(d, x, y, n.strong ? sz : sz * 0.8, { n, strong: n.strong, missed, alpha: a, color: POP_COLORS_DEEP[k] });
   });
-  eachHit(d, (n, age) => naBurst(d, x0 + lw * (laneOf(n.i, 9) + 0.5), by, br * 1.6, age));
+  eachHit(d, (n, age) => { const x = x0 + lw * (laneOf(n.i, 9) + 0.5); beamUp(d, x - lw / 2, 4, lw, by - 4, age, n.res!); naBurst(d, x, by, br * 1.5, age, 1, n.res!); });
 }
 
 /* ============================================================
@@ -784,6 +862,7 @@ const GEOM: Record<TrackStyle, (d: D, i: number, u: number) => Geo> = {
 };
 const APPROACH = 0.65;   // 輪が出始める（判定の何秒前から）
 const INTRO = 2.6;       // 切り替え直後の案内を出す秒数
+const globalGlow = (d: D, p: Geo, size: number) => glow(d, p.x, p.y, size * 2.2, '#3fffb4', 0.6 + 0.35 * Math.sin(d.t * 20), p.squash ?? 1);
 function guides(style: TrackStyle, d: D, into: number, action: string) {
   if (style === 'heaven') return;          // してみた動画は音符を出さない（お手本を見てまねする）
   const { c, t, notes } = d;
@@ -794,10 +873,10 @@ function guides(style: TrackStyle, d: D, into: number, action: string) {
   if (next && next.t - t < APPROACH) {
     const left = Math.max(0, next.t - t) / APPROACH;          // 1 → 0
     const p = g(d, next.i, 0);
-    const r = p.size * (0.62 + 1.9 * left);
+    const r = p.size * (0.78 + 1.5 * left);
     ga(d, 0.35 + 0.6 * (1 - left));
     c.lineWidth = 3 + 3 * (1 - left);
-    c.strokeStyle = 'rgba(15,23,42,0.5)';
+    c.strokeStyle = 'rgba(15,8,40,0.55)';
     c.beginPath(); c.ellipse(p.x, p.y, r + 1.5, (r + 1.5) * (p.squash ?? 1), 0, 0, Math.PI * 2); c.stroke();
     c.strokeStyle = d.f.buzz ? '#fbbf24' : '#ffffff';
     c.beginPath(); c.ellipse(p.x, p.y, r, r * (p.squash ?? 1), 0, 0, Math.PI * 2); c.stroke();
@@ -808,11 +887,10 @@ function guides(style: TrackStyle, d: D, into: number, action: string) {
     const p = g(d, n.i, 0);
     const size = p.size * (n.vel ?? 1);
     holdTail(d, n, 0, '#10b981', size, 1);
-    const glow = 0.6 + 0.4 * Math.sin(t * 20);
-    ga(d, glow);
-    c.fillStyle = '#34d399'; c.beginPath(); c.ellipse(p.x, p.y, size * 0.9, size * 0.9 * (p.squash ?? 1), 0, 0, Math.PI * 2); c.fill();
+    const glowK = 0.6 + 0.4 * Math.sin(t * 20);
+    globalGlow(d, p, size);
     ga(d, 1);
-    text(d, naChar(d), p.x, p.y, size, '#fff', '#059669');
+    { const w = (size * (0.8 + 0.06 * glowK)) / SPR_R * SPR, sq = p.squash ?? 1; c.save(); c.translate(p.x, p.y); if (d.f.mirror) c.scale(-1, 1); c.drawImage(noteSprite(naChar(d), '#12c98a'), -w / 2, -w / 2 * sq, w, w * sq); c.restore(); }
     text(d, 'ーー', p.x + size * 0.9, p.y - size * 0.6, Math.max(12, size * 0.5), '#fff', '#059669');
   }
   // 切り替え直後の案内
@@ -863,7 +941,7 @@ function drawHeaven(d: D) {
   // 舞台・キャラクター・文字は HeavenStage（画面いっぱい）が描く。ここでは炎上のときの合図の帯だけ
   const { c, W, H, t } = d;
   const L = heavenLayout(W, H);
-  if (!d.burns.some((b) => t > b.t0 - LEAD_ALL - 0.3 && t < b.t1 + 0.4)) return;
+  if (!d.burns.some((b) => b.plan?.cues.length && t > b.t0 - LEAD_ALL - 0.3 && t < b.t1 + 0.4)) return;
   const bandH = Math.max(26, Math.min(44, (H - L.floorY) * 0.78));
   ga(d, 0.9);
   c.fillStyle = 'rgba(127,29,29,0.6)'; roundRect(c, L.x0 + 6, L.stripY - bandH / 2, L.SW - 12, bandH, bandH / 2); c.fill();
@@ -914,7 +992,7 @@ function burnLayer(style: TrackStyle, d: D) {
     for (const cue of plan.cues) {
       const u = (cue.t - t) / LEAD_ALL;
       if (u > 1 || u < -0.35) continue;
-      if (cue.res === 'hit') { const p = geo(d, cue.i, 0); naBurst(d, p.x, p.y, (p.size || 30) * 1.4, t - cue.t); continue; }
+      if (cue.res === 'hit') { const p = geo(d, cue.i, 0); naBurst(d, p.x, p.y, (p.size || 30) * 1.2, t - cue.t, p.squash ?? 1, 'perfect'); continue; }
       if (cue.res === 'fuel' || (cue.res === 'miss' && u < -0.25)) continue;
       const p = geo(d, cue.i, Math.max(0, u));
       ga(d, cue.res === 'miss' ? 0.35 : fixed ? Math.max(0.15, 1 - u) : 1);
@@ -923,7 +1001,7 @@ function burnLayer(style: TrackStyle, d: D) {
     // 次に押す合図の、縮む輪
     const next = plan.cues.find((x) => x.kind === 'press' && !x.res && x.t - t < APPROACH && x.t - t > -0.05);
     if (next) {
-      const p = geo(d, next.i, 0), left = Math.max(0, next.t - t) / APPROACH, r = (p.size || 30) * (0.62 + 1.9 * left);
+      const p = geo(d, next.i, 0), left = Math.max(0, next.t - t) / APPROACH, r = (p.size || 30) * (0.78 + 1.5 * left);
       ga(d, 0.4 + 0.6 * (1 - left)); c.lineWidth = 4; c.strokeStyle = '#fb923c';
       c.beginPath(); c.ellipse(p.x, p.y, r, r * (p.squash ?? 1), 0, 0, Math.PI * 2); c.stroke();
     }
@@ -933,13 +1011,13 @@ function burnLayer(style: TrackStyle, d: D) {
       const k = Math.max(0, Math.min(1, (t - b.t0) / (b.t1 - b.t0)));
       const bw = Math.min(W * 0.86, 360), x0 = (W - bw) / 2, y0 = 8;
       ga(d, 0.95);
-      c.fillStyle = 'rgba(127,29,29,0.92)'; roundRect(c, x0, y0, bw, 40, 14); c.fill();
-      c.lineWidth = 2; c.strokeStyle = '#fca5a5'; c.stroke();
-      text(d, `炎上対応：${info.title}`, W / 2, y0 + 13, 13, '#fecaca');
-      text(d, info.short, W / 2, y0 + 30, 15, '#fff');
+      c.fillStyle = 'rgba(150,14,26,0.95)'; roundRect(c, x0, y0, bw, 50, 14); c.fill();
+      c.lineWidth = 2; c.strokeStyle = '#ffd24a'; c.stroke();
+      text(d, `炎上対応：${info.title}`, W / 2, y0 + 13, 12, '#ffe08a');
+      text(d, info.short, W / 2, y0 + 30, 17, '#fff');
       // 残り時間
-      c.fillStyle = 'rgba(255,255,255,0.25)'; c.fillRect(x0 + 10, y0 + 40 - 5, bw - 20, 3);
-      c.fillStyle = '#fbbf24'; c.fillRect(x0 + 10, y0 + 40 - 5, (bw - 20) * (1 - k), 3);
+      c.fillStyle = 'rgba(0,0,0,0.35)'; roundRect(c, x0 + 12, y0 + 41, bw - 24, 4, 2); c.fill();
+      c.fillStyle = '#ffd24a'; roundRect(c, x0 + 12, y0 + 41, (bw - 24) * (1 - k), 4, 2); c.fill();
       if (plan.pattern === 'mash' || plan.pattern === 'hold' || plan.pattern === 'silent') {
         const gy = d.H * 0.5, gw = Math.min(W * 0.7, 300), gx = (W - gw) / 2;
         const v = plan.pattern === 'mash' ? Math.min(1, plan.mash / Math.max(1, plan.mashTarget)) : b.fueled ? 0 : k;

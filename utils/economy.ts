@@ -68,3 +68,10 @@ export function fmtSubs(n: number) {
   const v = n / 100_000_000;
   return (v < 100 ? v.toFixed(2) : Math.floor(v).toLocaleString('ja-JP')) + '億';
 }
+
+/** きりのいい数（ノルマなど）を短く：10万・1000万・1億 */
+export function fmtShort(n: number) {
+  if (n >= 100_000_000) return `${+(n / 100_000_000).toFixed(2)}億`;
+  if (n >= 10_000) return `${+(n / 10_000).toFixed(1)}万`;
+  return String(n);
+}

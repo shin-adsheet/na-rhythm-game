@@ -1,7 +1,8 @@
 import React from 'react';
 import { Ending, RunStats, ScoreEntry } from '../types';
 import { MODE_LABEL, DIFF_LABEL } from '../constants';
-import { fmtSubs } from '../utils/economy';
+import { fmtSubs, fmtShort } from '../utils/economy';
+import { STAGES } from '../utils/stages';
 import { achievementById } from '../utils/achievements';
 import { ENDINGS } from '../utils/endings';
 import ShareBox from './ShareBox';
@@ -29,10 +30,12 @@ interface Props {
   endTotal: number;
   /** 受け取った挑戦状 */
   vs?: Challenge | null;
+  /** たどりついた場所（STAGES の番号） */
+  stage: number;
 }
 
 /** 結果画面（登録者のカウントアップ・ランク・実績・ランキング・共有） */
-const ResultScreen: React.FC<Props> = ({ run, revealT, ending, endingIsNew, isNewRecord, newlyIds, highScores, onTitle, onRetry, onBook, timing: timingNow, onApplyTiming, autoTiming, endSeen, endTotal, vs }) => {
+const ResultScreen: React.FC<Props> = ({ run, revealT, ending, endingIsNew, isNewRecord, newlyIds, highScores, onTitle, onRetry, onBook, timing: timingNow, onApplyTiming, autoTiming, endSeen, endTotal, vs, stage }) => {
     const [applied, setApplied] = React.useState(false);
     // 補正するとズレの記録が消えるので、最初の値を覚えておく
     const [timing] = React.useState(timingNow);
@@ -49,149 +52,162 @@ const ResultScreen: React.FC<Props> = ({ run, revealT, ending, endingIsNew, isNe
     const shownSubs = Math.round(run.subs * (1 - Math.pow(1 - countK, 3)));
     const ratio = run.subs / run.quota;
     const rank = rankOf(run);
-    const rankColor = rank === 'S' ? 'text-amber-400' : rank === 'A' ? 'text-pink-500' : rank === 'B' ? 'text-sky-500' : 'text-slate-500';
+    const RANK_C: Record<string, string> = { S: '#ffd24a', A: '#ff3f9b', B: '#1f9dff', C: '#7a6bb8', D: '#6b6685' };
     const newly = newlyIds.map((id) => achievementById(id)).filter(Boolean);
-    const Row = ({ k, v, at }: { k: string; v: React.ReactNode; at: number }) => (
-      <div className="bg-gray-100 rounded-xl px-4 py-1.5 w-full flex justify-between gap-2 text-sm">
-        <span className="font-bold text-gray-500">{k}</span><span className="font-black text-slate-700 text-right">{show(at) ? v : '-'}</span>
+    const barK = show(900) ? Math.min(1, ratio) * (1 - Math.pow(1 - countK, 3)) : 0;
+    const next = STAGES[stage + 1];
+    const head = run.ban ? 'BAN' : run.cutoff ? '配信終了' : run.cleared ? 'ノルマ達成！' : 'ノルマ未達…';
+    const Stat = ({ k, v, at }: { k: string; v: React.ReactNode; at: number }) => (
+      <div className="bg-[#2a1d5c] rounded-xl px-3 py-1.5 flex items-baseline justify-between gap-2">
+        <span className="text-[11px] font-bold text-white/75 whitespace-nowrap">{k}</span><span className="font-black text-white text-sm tabular-nums whitespace-nowrap">{show(at) ? v : '-'}</span>
       </div>
     );
+    const panel = 'bg-[#170f3a]/95 rounded-[1.5rem] border border-white/20 p-4 text-left';
     return (
-      <div className="w-full h-full overflow-y-auto relative z-20">
-        <div className="min-h-full flex flex-col items-center w-full max-w-4xl mx-auto px-4 py-6 justify-center text-center">
-          <h2 className="text-6xl md:text-8xl font-black text-pink-500 drop-shadow-[4px_4px_0_#fff] mb-1 animate-impact">おしまい！</h2>
-          <div className="h-16 md:h-20 flex items-center justify-center">
-            {show(350) && (
-              <div className={`stamp-in font-black text-3xl md:text-5xl px-5 py-1 border-[6px] rounded-2xl -rotate-6 ${run.cleared ? 'text-red-500 border-red-500 bg-white/85' : 'text-slate-500 border-slate-500 bg-white/75'}`}>
-                {run.ban ? 'BAN' : run.cutoff ? '配信終了' : run.cleared ? 'ノルマ達成' : 'ノルマ未達'}
+      <div className="w-full h-full overflow-y-auto relative z-20 text-white">
+        <div className="min-h-full flex flex-col items-center w-full max-w-4xl mx-auto px-3 md:px-4 pt-[max(18px,env(safe-area-inset-top))]">
+          {/* 結果のひとこと */}
+          <h2 className="animate-impact font-black text-[2.9rem] md:text-7xl leading-none whitespace-nowrap" style={{ color: run.cleared ? '#ffe14d' : run.ban ? '#ff6b6b' : '#ffffff', WebkitTextStroke: '12px #2a1060', paintOrder: 'stroke fill' }}>{head}</h2>
+
+          {/* 登録者・ランク */}
+          <div className="relative w-full max-w-md md:max-w-2xl mt-4 bg-[#170f3a]/95 rounded-[1.75rem] border-[3px] border-white px-4 pt-3 pb-4">
+            {isNewRecord && show(2600) && (
+              <div className="stamp-in absolute -top-4 left-4 bg-[#ffd24a] text-[#b3121f] font-black text-sm px-3 py-0.5 rounded-lg border-2 border-white">自己ベスト！</div>
+            )}
+            <div className="flex items-center gap-3">
+              <div className="flex-1 min-w-0">
+                <div className="text-xs font-black text-white/80">チャンネル登録者数</div>
+                <div className="font-black tabular-nums leading-none mt-1 text-[2.9rem] md:text-7xl whitespace-nowrap">{fmtSubs(show(900) ? shownSubs : 0)}<span className="text-xl md:text-3xl ml-0.5">人</span></div>
+              </div>
+              <div className="w-[92px] h-[92px] md:w-32 md:h-32 shrink-0 flex items-center justify-center">
+                {show(2400) ? (
+                  <div className="stamp-in w-full h-full rounded-full border-[5px] border-white flex flex-col items-center justify-center" style={{ background: RANK_C[rank] }}>
+                    <span className="text-[10px] md:text-xs font-black leading-none">ランク</span>
+                    <span className="text-6xl md:text-8xl font-black leading-[0.95]" style={{ WebkitTextStroke: '6px rgba(26,17,64,0.55)', paintOrder: 'stroke fill' }}>{rank}</span>
+                  </div>
+                ) : <div className="w-full h-full rounded-full border-[5px] border-dashed border-white/25" />}
+              </div>
+            </div>
+            <div className="relative h-6 rounded-full bg-black/45 overflow-hidden mt-2">
+              <div className={`absolute inset-0 origin-left ${run.cleared ? 'bg-gradient-to-r from-[#ff3f9b] to-[#ffd24a]' : 'bg-[#ff3f9b]'}`} style={{ transform: `scaleX(${barK})` }} />
+              <div className="absolute inset-0 px-3 flex items-center justify-between text-xs font-black"><span>ノルマ {fmtShort(run.quota)}人</span><span className="tabular-nums">{ratio >= 1 ? `${ratio.toFixed(1)}倍` : `${Math.floor(ratio * 100)}%`}</span></div>
+            </div>
+            {/* たどりついた場所 */}
+            {show(2100) && (
+              <div className="mt-3 flex items-center gap-2">
+                <div className="flex -space-x-1.5">
+                  {STAGES.map((g, i) => (
+                    <span key={g.id} className={`rounded-full border-2 bg-cover bg-center ${i === stage ? 'w-10 h-10 border-[#ffe14d] z-10' : i < stage ? 'w-8 h-8 border-white self-center' : 'w-8 h-8 border-white/30 self-center grayscale opacity-40'}`}
+                      style={{ backgroundImage: `url("${new URL(`stage/${g.id}t.webp`, document.baseURI).href}")` }} />
+                  ))}
+                </div>
+                <div className="min-w-0 leading-tight ml-1">
+                  <div className="font-black text-sm truncate">{STAGES[stage].name}まで出世</div>
+                  <div className="text-[11px] font-bold text-white/75 truncate">{next ? `${fmtShort(next.subs)}人で ${next.name}` : 'いちばん上までたどりついた！'}</div>
+                </div>
               </div>
             )}
           </div>
+
           {ending && show(600) && (
-            <div className="mb-3 flex flex-col items-center gap-2 animate-impact">
-              <div className="bg-slate-800 text-white rounded-2xl px-5 py-2 border-4 border-white shadow-lg flex items-center gap-3">
-                <div className="text-left">
-                  <div className="text-[10px] tracking-widest text-white/60">ENDING No.{String(ending.no).padStart(2, '0')}</div>
-                  <div className="font-black text-lg md:text-xl">{ending.title}</div>
-                </div>
-                {endingIsNew && <span className="bg-yellow-300 text-slate-800 font-black px-2 py-1 rounded-full text-xs -rotate-6">NEW!</span>}
+            <div className="animate-impact w-full max-w-md md:max-w-2xl mt-3 bg-white text-[#1a1140] rounded-2xl px-4 py-2.5 flex items-center gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="text-[11px] font-black text-[#7a3fd0]">エンディング No.{String(ending.no).padStart(2, '0')}</div>
+                <div className="font-black text-xl leading-tight">{ending.title}</div>
+                <div className="text-xs font-bold text-[#4a3d78] mt-0.5">{ending.oneLiner.replace(/^（|）$/g, '')}</div>
               </div>
-              <p className="text-sm md:text-xl font-black text-red-500 bg-yellow-200 px-5 py-2 rounded-full border-4 border-white shadow-lg">{ending.oneLiner}</p>
+              {endingIsNew && <span className="shrink-0 bg-[#ff3f9b] text-white font-black px-3 py-1.5 rounded-xl text-sm -rotate-6">初めて！</span>}
             </div>
           )}
 
-          {show(2400) && (
-            <button onClick={() => document.getElementById('na-share')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
-              className="animate-[pop_0.3s] mb-4 px-5 py-2 rounded-full bg-slate-900 text-white font-black text-sm border-4 border-white shadow-lg active:scale-95 transition-transform">
-              結果を画像つきでシェアする ↓
-            </button>
-          )}
           {vs && show(2500) && (() => {
             const win = run.subs > vs.s, draw = run.subs === vs.s, same = vs.m === run.mode && vs.d === run.difficulty;
             return (
-              <div className={`animate-[pop_0.3s] mb-8 w-full max-w-md rounded-2xl border-4 border-white shadow-lg px-4 py-3 text-white ${win ? 'bg-red-500' : draw ? 'bg-amber-500' : 'bg-slate-600'}`}>
-                <div className="text-[11px] font-bold text-white/80">{vs.n || 'だれか'}からの挑戦状（登録者 {fmtSubs(vs.s)}人・ランク{vs.r}）</div>
+              <div className={`animate-[pop_0.3s] mt-3 w-full max-w-md md:max-w-2xl rounded-2xl border-[3px] border-white px-4 py-3 ${win ? 'bg-[#d11f3a]' : draw ? 'bg-[#b86a00]' : 'bg-[#3d3170]'}`}>
+                <div className="text-xs font-bold text-white/90">{vs.n || 'だれか'}からの挑戦状（{fmtSubs(vs.s)}人・ランク{vs.r}）</div>
                 <div className="font-black text-2xl md:text-3xl leading-tight">{win ? '勝利！' : draw ? '引き分け' : '敗北…'}
                   <span className="text-base md:text-lg ml-2">{win ? `+${fmtSubs(run.subs - vs.s)}人` : draw ? 'まったく同じ！' : `あと${fmtSubs(vs.s - run.subs)}人`}</span></div>
-                {!same && <div className="text-[10px] font-bold text-white/80 mt-0.5">相手は{MODE_LABEL[vs.m]}・{DIFF_LABEL[vs.d]}なので参考記録</div>}
-                <div className="text-[11px] font-bold text-white/90 mt-1">{win ? '勝ったことを伝えて、次の挑戦状を送り返そう' : 'もういちどで、リベンジしよう'}</div>
+                {!same && <div className="text-[11px] font-bold text-white/85 mt-0.5">相手は{MODE_LABEL[vs.m]}・{DIFF_LABEL[vs.d]}なので参考記録</div>}
+                <div className="text-xs font-bold text-white/95 mt-1">{win ? '勝ったことを伝えて、挑戦状を送り返そう' : 'もういちどで、リベンジしよう'}</div>
               </div>
             );
           })()}
 
-          <div className="flex flex-col md:flex-row gap-5 items-center md:items-start w-full justify-center">
-            <div className="relative bg-white/85 backdrop-blur-md p-5 md:p-7 rounded-[2.5rem] border-8 border-yellow-300 shadow-xl flex flex-col items-center gap-1.5 w-full max-w-sm">
-              {show(2400) && (
-                <div className="stamp-in absolute -top-6 -right-4 w-20 h-20 rounded-full bg-white border-[6px] border-slate-800 flex flex-col items-center justify-center shadow-xl rotate-12">
-                  <span className="text-[9px] font-bold text-slate-500 tracking-widest">RANK</span>
-                  <span className={`text-4xl font-black leading-none ${rankColor}`}>{rank}</span>
-                </div>
-              )}
-              {isNewRecord && show(2600) && (
-                <div className="stamp-in absolute -top-5 left-1/2 -translate-x-1/2 bg-red-500 text-white font-black text-sm px-4 py-1 rounded-full border-4 border-white shadow-lg -rotate-3 whitespace-nowrap">NEW RECORD</div>
-              )}
-              <p className="text-lg text-yellow-500 font-bold">チャンネル登録者数</p>
-              <p className="text-5xl md:text-6xl font-black text-slate-700 tabular-nums">{fmtSubs(show(900) ? shownSubs : 0)}<span className="text-2xl">人</span></p>
-              <p className="text-xs font-bold text-slate-400 tabular-nums">{show(900) ? shownSubs.toLocaleString('ja-JP') : 0}人　/ ノルマ {fmtSubs(run.quota)}人（{ratio >= 1 ? `${ratio.toFixed(1)}倍` : `${Math.floor(ratio * 100)}%`}）</p>
-              <div className="w-full flex flex-col gap-1.5 mt-2">
-                {/* 判定の数：3 つ並べて色分け（スマホで折り返さないように） */}
-                <div className="grid grid-cols-3 gap-1.5 w-full">
-                  {([['PERFECT', run.perfect, 'text-amber-500'], ['GREAT', run.great, 'text-pink-500'], ['GOOD', run.good, 'text-sky-500']] as [string, number, string][]).map(([k, v, c]) => (
-                    <div key={k} className="bg-gray-100 rounded-xl py-1.5 text-center">
-                      <div className={`text-[10px] font-black tracking-wide ${c}`}>{k}</div>
-                      <div className="font-black text-slate-700 tabular-nums leading-tight">{show(1300) ? v : '-'}</div>
-                    </div>
-                  ))}
-                </div>
-                <Row at={1500} k="MISS / 空振り" v={`${run.misses} / ${run.extras}`} />
-                <Row at={1700} k="最大コンボ" v={run.maxCombo} />
-                <Row at={1900} k="炎上" v={`鎮火 ${run.burnsKept} / ${run.burnsTotal}　火に油 ${run.fuels}`} />
-                <Row at={2100} k="バズ / special「な」" v={`${run.buzzes}回 / ${run.items}回`} />
-                <Row at={2250} k="伸ばし / 強弱" v={`${run.holdsOk} / ${run.holdsTotal}　強弱 ${run.powerOk} / ${run.powerTotal}`} />
+          <div className="grid md:grid-cols-2 gap-3 w-full max-w-md md:max-w-2xl mt-3">
+            <div className={panel}>
+              <div className="grid grid-cols-3 gap-1.5">
+                {([['PERFECT', run.perfect, '#ffe14d'], ['GREAT', run.great, '#ff7ac2'], ['GOOD', run.good, '#6fe0ff']] as [string, number, string][]).map(([k, v, c]) => (
+                  <div key={k} className="bg-[#2a1d5c] rounded-xl py-1.5 text-center">
+                    <div className="text-[11px] font-black" style={{ color: c }}>{k}</div>
+                    <div className="font-black text-2xl tabular-nums leading-tight">{show(1300) ? v : '-'}</div>
+                  </div>
+                ))}
               </div>
+              <div className="grid grid-cols-2 gap-1.5 mt-1.5">
+                <Stat at={1500} k="最大コンボ" v={run.maxCombo} />
+                <Stat at={1500} k="ミス" v={run.misses} />
+                <Stat at={1650} k="空振り" v={run.extras} />
+                <Stat at={1650} k="バズ" v={`${run.buzzes}回`} />
+                <Stat at={1800} k="鎮火" v={`${run.burnsKept}/${run.burnsTotal}`} />
+                <Stat at={1800} k="火に油" v={`${run.fuels}回`} />
+                <Stat at={1950} k="伸ばし" v={`${run.holdsOk}/${run.holdsTotal}`} />
+                <Stat at={1950} k="強弱" v={`${run.powerOk}/${run.powerTotal}`} />
+              </div>
+              {timing && show(2300) && (
+                <div className="mt-2 flex items-center justify-between gap-2 bg-black/30 rounded-xl px-3 py-2">
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-bold text-white/75">押すタイミング</div>
+                    <div className={`font-black text-sm ${Math.abs(timing.ms) <= 15 ? 'text-emerald-300' : 'text-[#ffb35c]'}`}>{Math.abs(timing.ms) <= 15 ? 'ぴったり合っています' : timing.ms > 0 ? `平均 ${timing.ms}ms おそい` : `平均 ${-timing.ms}ms はやい`}</div>
+                    {autoMs !== 0 && <div className="text-[11px] text-emerald-200 leading-snug">次から自動で {Math.abs(autoMs)}ms ぶん合わせます</div>}
+                  </div>
+                  {Math.abs(timing.ms) > 15 && onApplyTiming && !autoMs && (
+                    <button disabled={applied} onClick={() => { onApplyTiming(timing.ms); setApplied(true); }}
+                      className="shrink-0 px-3 py-2 rounded-xl bg-sky-500 text-white text-xs font-black disabled:bg-emerald-600 active:scale-95 transition-transform">{applied ? '直しました' : 'ズレを直す'}</button>
+                  )}
+                </div>
+              )}
             </div>
 
-            <div className="flex flex-col gap-4 w-full max-w-sm">
+            <div className="flex flex-col gap-3">
               {newly.length > 0 && show(2800) && (
-                <div className="bg-white/90 rounded-[2rem] border-4 border-white shadow-lg p-4 text-left animate-[pop_0.3s]">
-                  <div className="font-black text-slate-700 mb-2">今回 解除した実績</div>
+                <div className={`${panel} animate-[pop_0.3s]`}>
+                  <div className="font-black mb-2">新しい実績 {newly.length}つ</div>
                   <ul className="flex flex-col gap-1.5">
                     {newly.map((a) => (
-                      <li key={a!.id} className="flex items-center gap-2">
-                        <span className="w-8 h-8 shrink-0 rounded-lg bg-slate-800 text-white text-sm font-black flex items-center justify-center">{a!.icon}</span>
-                        <span className="min-w-0"><span className="block font-black text-sm text-slate-800 truncate">{a!.title}</span><span className="block text-[10px] text-slate-500 truncate">{a!.description}</span></span>
+                      <li key={a!.id} className="flex items-center gap-2.5">
+                        <span className="w-9 h-9 shrink-0 rounded-lg bg-[#ffd24a] text-[#1a1140] text-sm font-black flex items-center justify-center">{a!.icon}</span>
+                        <span className="min-w-0"><span className="block font-black text-sm truncate">{a!.title}</span><span className="block text-[11px] text-white/75 truncate">{a!.description}</span></span>
                       </li>
                     ))}
                   </ul>
                 </div>
               )}
-              <div className="bg-sky-100/90 p-5 rounded-[2rem] border-4 border-white shadow-lg">
-                <div className="bg-sky-400 text-white text-lg font-black py-1.5 px-5 rounded-full inline-block mb-3">ランキング（{MODE_LABEL[run.mode]}・{DIFF_LABEL[run.difficulty]}）</div>
-                <ul className="space-y-1.5">
+              <div className={panel}>
+                <div className="font-black mb-2">ランキング<span className="text-[11px] text-white/75 ml-2">{MODE_LABEL[run.mode]}・{DIFF_LABEL[run.difficulty]}</span></div>
+                <ul className="flex flex-col gap-1">
                   {highScores.map((e, i) => (
-                    <li key={i} className={`flex justify-between items-center px-4 py-1.5 rounded-xl text-left ${i === 0 ? 'bg-yellow-100 text-yellow-700 font-black border-2 border-yellow-200' : 'bg-white/60 text-slate-600 font-bold'}`}>
-                      <span>#{i + 1}　{fmtSubs(e.score)}人</span>
-                      <span className="text-[10px] text-slate-400 truncate ml-2">{ENDINGS.find((x) => x.id === e.endingId)?.title ?? ''}</span>
+                    <li key={i} className={`flex items-center gap-2 px-3 py-1.5 rounded-xl ${i === 0 ? 'bg-[#ffd24a] text-[#1a1140]' : 'bg-[#2a1d5c]'}`}>
+                      <span className="font-black text-sm w-5">{i + 1}</span><span className="font-black tabular-nums">{fmtSubs(e.score)}人</span>
+                      <span className={`text-[11px] font-bold truncate ml-auto ${i === 0 ? 'text-[#4a3d10]' : 'text-white/70'}`}>{ENDINGS.find((x) => x.id === e.endingId)?.title ?? ''}</span>
                     </li>
                   ))}
-                  {highScores.length === 0 && <li className="text-gray-400 py-3">まだきろくがないよ</li>}
                 </ul>
               </div>
             </div>
           </div>
-
-          {timing && show(2300) && (
-            <div className="mt-4 w-full max-w-md bg-white/90 rounded-[1.5rem] border-4 border-white shadow-lg px-4 py-3 text-left animate-[pop_0.3s]">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <div className="text-xs font-black text-slate-500">タイミングのズレ（{run.input === 'mic' ? '声' : 'キー・タップ'}）</div>
-                  <div className={`font-black text-lg ${Math.abs(timing.ms) <= 15 ? 'text-emerald-600' : 'text-orange-500'}`}>
-                    {Math.abs(timing.ms) <= 15 ? 'ぴったり' : timing.ms > 0 ? `${timing.ms}ms 遅め` : `${-timing.ms}ms 早め`}
-                  </div>
-                </div>
-                {Math.abs(timing.ms) > 15 && onApplyTiming && (
-                  <button disabled={applied} onClick={() => { onApplyTiming(timing.ms); setApplied(true); }}
-                    className="shrink-0 px-3 py-2 rounded-xl bg-sky-500 text-white text-xs font-black disabled:bg-emerald-500 active:scale-95 transition-transform">
-                    {autoMs ? `自動で ${Math.abs(autoMs)}ms 補正` : applied ? '補正しました' : '次からこのズレを補正'}
-                  </button>
-                )}
-              </div>
-              {autoMs !== 0 && <div className="text-[11px] text-emerald-600 font-bold mt-1 leading-snug">次のプレイから、判定を {Math.abs(autoMs)}ms {autoMs > 0 ? '遅め' : '早め'}に合わせます（設定で止められます）。</div>}
-              {Math.abs(timing.ms) > 15 && !autoMs && <div className="text-[11px] text-slate-500 mt-1 leading-snug">いつも同じ向きにズレるなら、補正すると判定が音楽に合います（設定の「タイミング補正」でも直せます）。</div>}
-            </div>
-          )}
           {show(2400) && <ShareBox run={run} ending={ending} rank={rank} endSeen={endSeen} endTotal={endTotal} vs={vs} />}
 
           {/* 次へ進むボタン：下にくっつけて、いつでも押せるように（結果が長くてもスクロールしなくていい） */}
-          <div className="sticky bottom-0 z-20 mt-6 w-full max-w-xl pb-[max(12px,env(safe-area-inset-bottom))] pt-3 -mb-6"
-            style={{ background: 'linear-gradient(to bottom, rgba(255,255,255,0), rgba(255,255,255,0.92) 30%)' }}>
-            <div className="flex items-center justify-center gap-2 sm:gap-3">
-              <button onClick={onTitle} className="shrink-0 bg-white text-slate-600 font-black px-4 sm:px-7 py-3 rounded-full border-4 border-slate-200 shadow text-sm sm:text-base">タイトルへ</button>
-              <button onClick={onRetry} className="relative flex-1 max-w-[260px]">
-                <span className="absolute inset-0 translate-y-1.5 bg-pink-300 rounded-full" />
-                <span className="relative block border-4 border-white px-4 py-3 text-xl sm:text-2xl font-black text-white bg-pink-500 rounded-full shadow-lg">もういちど</span>
+          <div className="sticky bottom-0 z-30 mt-auto w-[calc(100%+24px)] -mx-3 px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-8"
+            style={{ background: 'linear-gradient(to bottom, rgba(14,8,38,0), rgba(14,8,38,0.96) 38%)' }}>
+            <div className="max-w-md mx-auto flex items-center gap-2">
+              <button onClick={onTitle} className="shrink-0 bg-[#3a2c78] font-black px-4 h-14 rounded-2xl text-sm active:scale-95 transition-transform">タイトル</button>
+              <button onClick={onRetry} className="relative flex-1 h-14 active:translate-y-1 transition-transform">
+                <span className="absolute inset-0 rounded-2xl bg-[#8d1450] translate-y-1.5" />
+                <span className="absolute inset-0 rounded-2xl bg-[#ff3f9b] border-[3px] border-white text-2xl font-black flex items-center justify-center">もういちど</span>
               </button>
-              <button onClick={onBook} className="shrink-0 bg-white text-slate-700 font-black px-4 sm:px-7 py-3 rounded-full border-4 border-yellow-300 shadow text-sm sm:text-base">ずかん</button>
+              <button onClick={() => document.getElementById('na-share')?.scrollIntoView({ behavior: 'smooth', block: 'center' })} className="shrink-0 bg-white text-[#1a1140] font-black px-4 h-14 rounded-2xl text-sm active:scale-95 transition-transform">シェア</button>
+              <button onClick={onBook} className="shrink-0 hidden sm:block bg-[#3a2c78] font-black px-4 h-14 rounded-2xl text-sm active:scale-95 transition-transform">ずかん</button>
             </div>
           </div>
         </div>
