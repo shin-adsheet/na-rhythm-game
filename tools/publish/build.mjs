@@ -88,7 +88,9 @@ ${body}
 const write = (f, s) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, s); };
 const cp = (a, b) => fs.cpSync(path.join(ROOT, a), b, { recursive: true });
 
-write(path.join(OUT, 'artifact/index.html'), `${head}\n${FONTS}\n<style>\n${css}\n</style>\n${MAP}\n${body}\n`);
+// Claude のアーティファクト用：ずかんや検索のための説明（claude:search）をタイトルのすぐあとに入れる
+const SEARCH = '<meta name="claude:search" content="曲に合わせて「な」と言う・押すだけのリズムゲーム（音ゲー）。YouTuber のしあしあになって、チャンネル登録者数のノルマを目指す。登録者が増えると、配信する場所が四畳半の部屋から宇宙ステージまで 3D の背景で出世していく。23 種類のエンディング、炎上対応、画面チェンジ、シェア用のカードがある。">';
+write(path.join(OUT, 'artifact/index.html'), page(FONTS, MAP).replace('</title>', `</title>\n${SEARCH}`));
 const assets = (d) => { cp('bgm', path.join(d, 'bgm')); cp('sfx', path.join(d, 'sfx')); cp('public', d); };
 if (process.env.LOCAL) {
   const d = path.join(OUT, 'test');
