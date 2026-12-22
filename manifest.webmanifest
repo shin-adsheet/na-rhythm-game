@@ -1,0 +1,15 @@
+{
+  "name": "名をたくさん伝えれる画期的ツール",
+  "short_name": "な",
+  "description": "「な」と言って登録者を増やすリズムゲーム",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#120b2c",
+  "theme_color": "#120b2c",
+  "lang": "ja",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
