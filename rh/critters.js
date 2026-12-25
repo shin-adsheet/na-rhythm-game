@@ -1,9 +1,9 @@
 // 仲間キャラ：Kenney の Animal Pack Redux（CC0）のまるい動物。はずみ・つぶれ・回転で動かす
-import { W, H, clamp, E } from './core.js';
+import { W, H, clamp, E, LEAN } from './core.js';
 import { proj, camDist } from './kit.js';
 export const ANIMALS = ['chick', 'duck', 'penguin', 'panda', 'rabbit', 'frog', 'owl', 'pig', 'bear', 'dog', 'monkey', 'parrot', 'cow', 'elephant', 'giraffe', 'hippo', 'zebra', 'chicken', 'horse', 'sloth', 'walrus', 'whale', 'narwhal', 'gorilla', 'goat', 'moose', 'rhino', 'buffalo', 'crocodile', 'snake'];
 export const ANIMAL_JA = { chick: 'ひよこ', duck: 'あひる', penguin: 'ペンギン', panda: 'パンダ', rabbit: 'うさぎ', frog: 'かえる', owl: 'ふくろう', pig: 'ぶた', bear: 'くま', dog: 'いぬ', monkey: 'さる', parrot: 'インコ', cow: 'うし', elephant: 'ぞう', giraffe: 'きりん', hippo: 'かば', zebra: 'しまうま', chicken: 'にわとり', horse: 'うま', sloth: 'なまけもの', walrus: 'せいうち', whale: 'くじら', narwhal: 'いっかく', gorilla: 'ゴリラ', goat: 'やぎ', moose: 'へらじか', rhino: 'さい', buffalo: 'すいぎゅう', crocodile: 'わに', snake: 'へび' };
-const IM = {}; await Promise.all(ANIMALS.map((n) => new Promise((r) => { const i = new Image(); i.onload = () => { IM[n] = i; r(); }; i.onerror = r; i.src = new URL(`./assets/ani/${n}.png`, import.meta.url).href; })));
+const IM = {}; await Promise.all((LEAN ? [] : ANIMALS).map((n) => new Promise((r) => { const i = new Image(); i.onload = () => { IM[n] = i; r(); }; i.onerror = r; i.src = new URL(`./assets/ani/${n}.png`, import.meta.url).href; })));
 // ゲーム側の役（bird など）→ 動物
 const DEF = { bird: 'chick', cat: 'panda', frog: 'frog', duck: 'duck', owl: 'owl', snail: 'penguin' };
 // list: [{ k, p:[x,y,z], s, o:{ hop, jump, fly, flap, rot, flipX, sq, duck, bob, startle, blink } }], animal: 区間で選んだ動物（'none' なら出さない）

@@ -5,15 +5,15 @@ import { camDist, loadOBJ, setTint, worldSpr, proj, INK } from './kit.js';
 import { W, H } from './core.js';
 import { JOINTS } from './joints.js';
 import { buildInstrument, mount, gripPose } from './instruments.js';
-import { THREE, scene, setCam, cam, timeAt, makeChar, base, mix, add, hitW, anticW, keys, applyPose, hold, handWorld, mesh, group, textTex, mat, E, clamp, lerp, hash, D, P, PH } from './core.js';
+import { THREE, scene, setCam, cam, timeAt, makeChar, base, mix, add, hitW, anticW, keys, applyPose, hold, handWorld, mesh, group, textTex, mat, E, clamp, lerp, hash, D, P, PH, LEAN } from './core.js';
 
 // ───────── キャラ ─────────
 export const SH = makeChar('shia'), KI = makeChar('kia'); SH.isMain = KI.isMain = true;
 // 地面より下を隠す（色は描かず、奥行きだけ書く板）
 { const occ = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true, side: THREE.DoubleSide })); occ.rotation.x = -Math.PI / 2; occ.position.y = -2; occ.renderOrder = -10; scene.add(occ); }
-const SH2 = makeChar('shia'), KI2 = makeChar('kia'); SH2.seed = 3.3; KI2.seed = 5.1;
-const MINI = Array.from({ length: 7 }, (_, i) => { const c = makeChar('shia', 0.5); c.seed = i * 1.7 + 0.4; return c; });
-const ALLC = [SH, KI, SH2, KI2, ...MINI];
+export const SH2 = makeChar('shia'), KI2 = makeChar('kia'); SH2.seed = 3.3; KI2.seed = 5.1;
+export const MINI = Array.from({ length: LEAN ? 4 : 7 }, (_, i) => { const c = makeChar('shia', 0.5); c.seed = i * 1.7 + 0.4; return c; });
+export const ALLC = [SH, KI, SH2, KI2, ...MINI];
 
 // ───────── 効果音のイベント ─────────
 export const EV = []; let B0 = -1e9, B1 = -1e9, GOFF = 0;
@@ -21,17 +21,17 @@ export function evWindow(b0, b1, goff) { B0 = b0; B1 = b1; GOFF = goff; }
 function ev(hit, type, vol = 1) { if (hit > B0 && hit <= B1 && GOFF + hit > -0.01) EV.push({ t: timeAt(GOFF + hit), type, vol }); }
 
 // ───────── 共通の動き ─────────
-const dipF = (f) => (f < 0.14 ? E.out(f / 0.14) : 1 - E.io((f - 0.14) / 0.86));
+export const dipF = (f) => (f < 0.14 ? E.out(f / 0.14) : 1 - E.io((f - 0.14) / 0.86));
 // その場でノる（ひざ・首・腕）
-function groove(c, b, amt = 1, sway = 1) {
+export function groove(c, b, amt = 1, sway = 1) {
   const f = b - Math.floor(b), d = dipF(f) * amt, s = Math.sin(Math.PI * b / 2) * sway * amt;
   return { thighL: [-7 * d, 0, 0], thighR: [-7 * d, 0, 0], kneeL: [14 * d, 0, 0], kneeR: [14 * d, 0, 0], spine: [4 * d, 0, -2.5 * s], head: [7 * d, 0, 4 * s], hips: [0, 0, 2 * s],
     upperArmL: [-6 * d, 0, 4 * s], upperArmR: [-6 * d, 0, 4 * s], elbowL: [-12 * d, 0, 0], elbowR: [-12 * d, 0, 0] };
 }
 const P0 = (c) => base(c);
 const sym = (L) => { const o = {}; for (const k in L) { if (k.endsWith('L')) { const v = L[k]; o[k] = v; o[k.slice(0, -1) + 'R'] = [v[0], -v[1], -v[2]]; } else o[k] = L[k]; } return o; };
-function poseSet(c, Pz, t, extra = {}) { if (window.RH_POSEFN) Pz = window.RH_POSEFN(c, Pz); applyPose(c, { ...Pz, ...extra }, t); }
-function hideAll(except) { for (const c of ALLC) c.root.visible = except.includes(c); }
+export function poseSet(c, Pz, t, extra = {}) { if (window.RH_POSEFN) Pz = window.RH_POSEFN(c, Pz); applyPose(c, { ...Pz, ...extra }, t); }
+export function hideAll(except) { for (const c of ALLC) c.root.visible = except.includes(c); }
 // カメラのキー：[拍, パラメータ, 入り方]。入り方が 'cut' のときは、その拍で切り替わる
 function camAt(K, b) {
   for (let i = 0; i < K.length - 1; i++) { const [b0, p0] = K[i], [b1, p1, e] = K[i + 1];
@@ -39,7 +39,7 @@ function camAt(K, b) {
   return K[K.length - 1][1];
 }
 // 放物線
-function arc(p0, p1, u, h) { u = clamp(u); return new THREE.Vector3(lerp(p0.x, p1.x, u), lerp(p0.y, p1.y, u) + 4 * h * u * (1 - u), lerp(p0.z, p1.z, u)); }
+export function arc(p0, p1, u, h) { u = clamp(u); return new THREE.Vector3(lerp(p0.x, p1.x, u), lerp(p0.y, p1.y, u) + 4 * h * u * (1 - u), lerp(p0.z, p1.z, u)); }
 
 // ───────── 小物の部品 ─────────
 function paperPlane() {
@@ -113,7 +113,9 @@ function boxObj(c = 0xc8a27a, s = 1) { const g = new THREE.Group(); const b = me
 
 // ═════════ ゲーム ═════════
 export const G = {};
-function mkGame(name, title, def) { def.name = name; def.title = title; def.root = new THREE.Group(); scene.add(def.root); def.root.visible = false; G[name] = def; def.init?.(def); return def; }
+/** MV でだけ使うゲーム（遊ぶときは小物を作らない） */
+const MV_ONLY = new Set(['plane', 'flame', 'night', 'result']);
+function mkGame(name, title, def) { def.name = name; def.title = title; def.root = new THREE.Group(); scene.add(def.root); def.root.visible = false; G[name] = def; if (!LEAN || !MV_ONLY.has(name)) def.init?.(def); return def; }
 
 // ── 1. かみひこうき（8小節）──
 // ふたりが一列で右を向く。右の台の上のちびしあが紙ひこうきを投げる（投げる動き＝合図）。
@@ -392,7 +394,7 @@ mkGame('milk', 'ミルクとスプーン', {
 });
 
 // ── 3. クリッククリック（1小節）──
-G.milk.cafe = await buildCafe(G.milk.root);
+if (!LEAN) G.milk.cafe = await buildCafe(G.milk.root);
 { const ch = await loadOBJ('chairRounded', { S: 1400, layer: 0, pal: { wood: '#ff9ec7' } }); ch.rotation.y = -Math.PI / 2; ch.position.set(-500 + 140, 0, 140); G.milk.root.add(ch); G.milk.chair = ch; }
 
 // ── 3. スマホでぽちぽち（1小節）──
@@ -402,7 +404,14 @@ mkGame('click', 'スマホでぽちぽち', {
   bg: {}, tint3d: ['#2a2f6e', 0.16],
   pats: [[0, 1], [0, 0.5, 1], [0, 1, 1.5], [0, 0.5, 1.5], [0, 0.75, 1.5], [0, 0.5, 1, 1.5], [0, 1], [0, 0.5, 1, 1.5]],
   init(g) {
-    g.phones = [0xfcba32, 0xae65fd].map((c) => { const p = new THREE.Group(); const body = mesh(new THREE.BoxGeometry(90, 150, 16), c); const cam2 = mesh(new THREE.CircleGeometry(10, 12), 0x1b1828); cam2.position.set(-22, 50, -9); cam2.rotation.y = Math.PI; p.add(body, cam2); g.root.add(p); return p; });
+    // スマホ：服（黄・紫）とまぎれない色のケースに、白い背中とカメラ。こちらに見えるのは背中のほう
+    g.phones = [0xff5f9e, 0x35d6c4].map((c) => {
+      const p = new THREE.Group(), body = mesh(new THREE.BoxGeometry(112, 186, 18), c), back = mesh(new THREE.BoxGeometry(88, 160, 6), 0xffffff); back.position.z = 9; p.add(body, back);
+      const logo = mesh(new THREE.CylinderGeometry(17, 17, 5, 20), c); logo.rotation.x = Math.PI / 2; logo.position.set(0, -34, 12); p.add(logo);
+      const bump = mesh(new THREE.BoxGeometry(40, 62, 8), c); bump.position.set(-20, 44, 14); p.add(bump);
+      for (const y of [58, 31]) { const l = mesh(new THREE.CylinderGeometry(11, 11, 5, 16), 0x1b1828); l.rotation.x = Math.PI / 2; l.position.set(-20, y, 19); p.add(l); }
+      g.root.add(p); return p;
+    });
   },
   paint(X, t, gb) { paintCity(X, t, gb); },
   frame(b, t) {
@@ -428,7 +437,7 @@ mkGame('click', 'スマホでぽちぽち', {
   },
   leave() { this.phones.forEach((p) => (p.visible = false)); },
 });
-{ const bn = await loadOBJ('bench', { S: 1250, layer: 0, pal: { wood: '#ff9ec7' } }); bn.scale.x = 2.6; bn.rotation.y = Math.PI; bn.position.set(-650, 0, 165); G.click.root.add(bn); }
+{ const bn = await loadOBJ('bench', { S: 1250, layer: 0, pal: { wood: '#ff9ec7' } }); bn.scale.x = 2.6; bn.rotation.y = Math.PI; bn.position.set(-650, 0, 165); G.click.root.add(bn); G.click.bench = bn; }
 
 // ── 4. ころころリフティング（2小節）──
 // 夕方の原っぱ。きあが 3 回ポンポンして蹴る（コール）→ しあが同じリズムでヘディング 3 回して返す（レスポンス）
@@ -519,7 +528,7 @@ mkGame('count', 'かぞえうた', {
   },
   leave() { this.hammer.visible = false; MINI[1].baseScale = 0.5; },
 });
-G.count.room = await buildRoom(G.count.root, { wall: ['#d9f6e6', '#e8fbf1'], dots: 'rgba(120,200,170,0.4)', wains: ['#9fd9c0', '#7cc4a6', '#5fa98b'], floor: ['#e2b07c', '#d8a46f', '#e8b886', '#d29c66'],
+if (!LEAN) G.count.room = await buildRoom(G.count.root, { wall: ['#d9f6e6', '#e8fbf1'], dots: 'rgba(120,200,170,0.4)', wains: ['#9fd9c0', '#7cc4a6', '#5fa98b'], floor: ['#e2b07c', '#d8a46f', '#e8b886', '#d29c66'],
   items: [{ n: 'bookcaseOpen', p: [-1650 + 250, 0, -1150 + 63] }, { n: 'bear', S: 1300, p: [-2000 + 250, 0, -900], ry: 0.4 }, { n: 'rugRectangle', S: 1500, p: [1170, 2, -900], pal: { carpet: '#ffd3e6', carpetDarker: '#ffc0dc' } }, { n: 'lampRoundFloor', S: 1300, p: [1650, 0, -950] }, { n: 'pottedPlant', p: [2000, 0, -900] }] });
 G.count.boxes = [];
 for (const x of G.count.BX) { const bx = await loadOBJ('cardboardBoxOpen', { S: 1800, layer: 0, pal: { wood: '#e3b07a', woodDark: '#c48d55' } }); const piv = new THREE.Group(); bx.position.set(0.106 * 1800, 0, -0.106 * 1800); piv.add(bx); piv.position.set(x, 0, 0); G.count.root.add(piv); G.count.boxes.push(piv); }
@@ -598,7 +607,7 @@ mkGame('band', 'バンド', {
   },
   leave() { this.gt.visible = this.bs.visible = false; },
 });
-for (const [x, big] of [[-1350, 1], [1350, 1], [-1350, 0], [1350, 0]]) { const s = big ? 2000 : 1800; const sp = await loadOBJ(big ? 'speaker' : 'speakerSmall', { S: s, pal: { wood: '#2b2350', metalMedium: '#8b7cd6' } }); sp.position.set(x + 0.074 * s, big ? 0 : 1272, -700 - 0.074 * s); G.band.root.add(sp); }
+for (const [x, big] of LEAN ? [] : [[-1350, 1], [1350, 1], [-1350, 0], [1350, 0]]) { const s = big ? 2000 : 1800; const sp = await loadOBJ(big ? 'speaker' : 'speakerSmall', { S: s, pal: { wood: '#2b2350', metalMedium: '#8b7cd6' } }); sp.position.set(x + 0.074 * s, big ? 0 : 1272, -700 - 0.074 * s); G.band.root.add(sp); }
 
 // ── 8. あめのバスてい（16小節）──
 // 雨の町を歩く。きあが水たまりをジャンプ（コール）→ 1 拍うしろのしあが、同じ水たまりを同じようにジャンプ（レスポンス）
@@ -741,7 +750,7 @@ mkGame('night', 'よるのおきはい', {
   },
   leave() { this.carry.visible = false; },
 });
-G.night.room = await buildRoom(G.night.root, { noWin: true, holes: [{ x0: -350, x1: 350, y0: 310, y1: 810 }], wall: ['#4b4f9a', '#555aa8'], dots: 'rgba(255,240,180,0.25)', wains: ['#3b3a7c', '#33326c', '#2b2a5e'], floor: ['#6b5a8a', '#635284', '#72608f', '#5d4d7c'],
+if (!LEAN) G.night.room = await buildRoom(G.night.root, { noWin: true, holes: [{ x0: -350, x1: 350, y0: 310, y1: 810 }], wall: ['#4b4f9a', '#555aa8'], dots: 'rgba(255,240,180,0.25)', wains: ['#3b3a7c', '#33326c', '#2b2a5e'], floor: ['#6b5a8a', '#635284', '#72608f', '#5d4d7c'],
   items: [{ n: 'bedSingle', S: 1250, p: [-1000, 0, -1150 + 63], pal: { carpet: '#ae65fd', carpetWhite: '#e9e4ff' } }, { n: 'bear', S: 1100, p: [-1600, 0, -700], ry: 0.5, pal: { fur: '#fcba32' } }, { n: 'rugRectangle', S: 1400, p: [1100, 2, -800], pal: { carpet: '#7a6bd8', carpetDarker: '#6a5bc8' } }, { n: 'lampRoundFloor', S: 1300, p: [1700, 0, -950], pal: { lamp: '#fff1a8' } }, { n: 'bookcaseOpen', p: [2300, 0, -1150 + 63] }] });
 
 // ── 11. けっか ──

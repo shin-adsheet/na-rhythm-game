@@ -11,6 +11,8 @@ import * as FX from './fx2d.js';
 import { styleFor, applyPost } from './post.js';
 import { drawCritters } from './critters.js';
 import { setTint } from './kit.js';
+import { playFrame, resetPlay, turnOf, CAM, SPOT } from './play.js';
+import { setCam } from './core.js';
 
 export const canvas = document.createElement('canvas'); canvas.width = PW; canvas.height = PHt;
 const X = canvas.getContext('2d');
@@ -32,10 +34,11 @@ function glInit() {
       tS: { value: rt.texture }, uPx: { value: new THREE.Vector2(1 / PW, 1 / PHt) }, uSize: { value: new THREE.Vector2(W, H) },
       uSky: { value: new THREE.Color() }, uFloor: { value: new THREE.Color() }, uLine: { value: new THREE.Color() },
       uGy: { value: 0 }, uTh: { value: SC }, uZoom: { value: 1 }, uShake: { value: new THREE.Vector2() }, uFail: { value: 0 }, uFlash: { value: 0 },
+      tBg: { value: null }, uHasBg: { value: 0 }, uSpot: { value: new THREE.Vector4(0, 0, 1, 0) }, uRain: { value: 0 }, uT: { value: 0 }, uPulse: { value: 0 },
     },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
     fragmentShader: `
-      uniform sampler2D tS; uniform vec2 uPx, uSize, uShake; uniform vec3 uSky, uFloor, uLine; uniform float uGy, uTh, uZoom, uFail, uFlash;
+      uniform sampler2D tS, tBg; uniform vec2 uPx, uSize, uShake; uniform vec3 uSky, uFloor, uLine; uniform vec4 uSpot; uniform float uGy, uTh, uZoom, uFail, uFlash, uHasBg, uRain, uT, uPulse;
       varying vec2 vUv;
       float A(vec2 uv) { return texture2D(tS, uv).a; }
       void main() {
@@ -43,14 +46,29 @@ function glInit() {
         vec2 p = vec2(vUv.x, 1.0 - vUv.y) * uSize;
         vec2 q = (p - uShake - uSize * 0.5) / uZoom + uSize * 0.5;
         vec2 uv = vec2(q.x / uSize.x, 1.0 - q.y / uSize.y);
-        vec3 col = q.y >= uGy ? uFloor : uSky;
-        col = mix(col, vec3(0.106, 0.094, 0.188), 0.18 * step(abs(q.y - uGy), 2.0));    // 床の線
+        vec3 col;
+        // スポットライト：いま動く役のまわりを明るく、ほかを少し暗く（だれの番かが、見ただけで分かる）
+        float sp = uSpot.w > 0.0 ? 1.0 - smoothstep(0.45, 1.25, length((q - uSpot.xy) / vec2(uSpot.z, uSpot.z * 1.35))) : 1.0;
+        if (uHasBg > 0.5) {                             // 前もって焼いた背景の絵（ゆれ・ズームは、キャラより少しだけ小さく動かして奥行きを出す）
+          vec2 qb = (p - uShake * 0.6 - uSize * 0.5) / mix(1.0, uZoom, 0.55) + uSize * 0.5;
+          col = texture2D(tBg, vec2(qb.x / uSize.x, 1.0 - qb.y / uSize.y)).rgb;
+          float lum = dot(col, vec3(0.3, 0.59, 0.11)); col += col * lum * lum * uPulse * 0.22;   // 明るい所（あかり）が拍で少し光る
+          col *= mix(1.0, mix(0.7, 1.05, sp), uSpot.w);
+        } else {
+          col = q.y >= uGy ? uFloor : uSky;
+          col = mix(col, vec3(0.106, 0.094, 0.188), 0.18 * step(abs(q.y - uGy), 2.0));    // 床の線
+        }
         vec4 c = texture2D(tS, uv);
         vec2 d = uPx * uTh;
         float o = max(max(max(A(uv + vec2(3.0, 0.0) * d), A(uv - vec2(3.0, 0.0) * d)), max(A(uv + vec2(0.0, 3.0) * d), A(uv - vec2(0.0, 3.0) * d))),
                       max(max(A(uv + vec2(2.0, 2.0) * d), A(uv - vec2(2.0, 2.0) * d)), max(A(uv + vec2(2.0, -2.0) * d), A(uv - vec2(2.0, -2.0) * d))));
         col = mix(col, uLine, o);                       // ふちどり（キャラのまわりに太い線）
-        col = col * (1.0 - c.a) + c.rgb;                // キャラ・小物
+        col = col * (1.0 - c.a) + c.rgb * mix(1.0, mix(0.86, 1.0, sp), uSpot.w);                // キャラ・小物
+        if (uRain > 0.0) {                              // 雨（ななめの細い線）
+          vec2 r = vec2(p.x + p.y * 0.22, p.y); float id = floor(r.x / 17.0), h = fract(sin(id * 91.7) * 4375.5);
+          float yy = fract(r.y / 330.0 - uT * (3.2 + h * 1.4) + h * 7.0), xx = abs(fract(r.x / 17.0) - 0.5) * 17.0;
+          col = mix(col, vec3(0.88, 0.94, 1.0), uRain * 0.5 * step(yy, 0.13) * (1.0 - smoothstep(0.5, 1.6, xx)) * step(0.35, h));
+        }
         col = mix(col, col * vec3(0.478, 0.525, 0.722), 0.35 * uFail);   // まちがえたときの「ズッ」とした色
         col = mix(col, vec3(1.0), uFlash);              // 切り替えの光
         gl_FragColor = vec4(col, 1.0);
@@ -180,7 +198,48 @@ export function drawGame(name, b, t, opt = {}) {
   // 切り替えの光
   if (into >= 0 && into < 0.12) { X.fillStyle = `rgba(255,255,255,${0.55 * (1 - into / 0.12)})`; X.fillRect(0, 0, W, H); }
 }
-export function hideAll() { activate('__none__'); last = null; }
+/** ミニゲームの背景（前もって焼いた絵。rh/bg/名前.webp）。まだ読めていないときは 2 色の背景で描く */
+const BG = new Map();
+export function loadBg(name) {
+  if (BG.has(name)) return BG.get(name);
+  const e = { tex: null, p: null }; BG.set(name, e);
+  e.p = new Promise((ok) => { const im = new Image(); im.onload = () => { const tx = new THREE.Texture(im); tx.colorSpace = THREE.NoColorSpace; tx.generateMipmaps = false; tx.minFilter = tx.magFilter = THREE.LinearFilter; tx.needsUpdate = true; e.tex = tx; ok(true); }; im.onerror = () => ok(false); im.src = new URL(`./bg/${name}.webp`, import.meta.url).href; });
+  return e;
+}
+/**
+ * 遊べるミニゲームを 1 コマ描く（play.js）。st は play.js の先頭の説明のとおり。
+ * opt.into：画面が出てからの秒（出てくるときのズームと光）
+ */
+export function playGame(name, st, opt = {}) {
+  const g = G[name]; if (!g) return;
+  if (last !== name) { resetPlay(); activate(name); last = name; }
+  evWindow(-1e9, -1e9, 0); VIEW.keep = null; window.RH_POSEFN = null;
+  const r = playFrame(name, st), into = opt.into ?? 9;
+  glInit(); cam.layers.set(0);
+  R.setRenderTarget(GL.rt); R.setClearColor(0x000000, 0); R.clear(); R.render(scene, cam); R.setRenderTarget(null);
+  const [sky, floor] = SIMPLE_BG[name] || ['#e9e4ff', '#cfc6f5'], U = GL.mat.uniforms, bg = loadBg(name);
+  const pz = (1 + 0.1 * Math.exp(-Math.max(0, into) * 6)) * (1 + (r.punch || 0)), shx = r.shake ? Math.sin(st.t * 87) * r.shake : 0, shy = r.shake ? Math.cos(st.t * 71) * r.shake : 0;
+  U.uSky.value.set(sky); U.uFloor.value.set(floor); U.uLine.value.set((g.bg && g.bg.line) || '#1b1830'); U.uGy.value = clamp(FX.project([0, 0, 0])[1], -H, H * 2);
+  U.tBg.value = bg.tex; U.uHasBg.value = bg.tex ? 1 : 0;
+  { const w = turnOf(st), [a, c] = SPOT[name], pa = FX.project([a[0], a[1], 0]), pc = FX.project([c[0], c[1], 0]), on = clamp((st.b + 1) / 1) * (1 - clamp((st.b - st.end) / 0.5));
+    U.uSpot.value.set(pa[0] + (pc[0] - pa[0]) * w, pa[1] + (pc[1] - pa[1]) * w, W * (name === 'count' || name === 'march' ? 0.3 + 0.12 * w : 0.34), on); }
+  U.uZoom.value = pz; U.uShake.value.set(shx, shy); U.uFail.value = 0; U.uRain.value = r.rain || 0; U.uT.value = st.t % 100; U.uPulse.value = Math.exp(-(((st.b % 1) + 1) % 1) * 4);
+  U.uFlash.value = into >= 0 && into < 0.16 ? 0.7 * (1 - into / 0.16) : 0;
+  R.render(GL.scene, GL.cam);
+  X.setTransform(SC, 0, 0, SC, 0, 0); X.clearRect(0, 0, W, H); X.save(); X.translate(W / 2 + shx, H / 2 + shy); X.scale(pz, pz); X.translate(-W / 2, -H / 2);
+  if (g.fx) FX.drawFxList(X, g.fx); X.restore();
+}
+/** 背景を焼く（作るときだけ使う。tools/rhbg）：キャラを隠して、固定のカメラから MV の背景をそのまま canvas に描く */
+export function bakeBg(name, t = 1.2, b = 0.35) {
+  const g = G[name]; if (last !== name) { resetPlay(); activate(name); last = name; }
+  VIEW.keep = null; setCam({ fov: 14, ...CAM[name] }); g.spots = [{ x: -300, z: 0, k: 1 }, { x: 300, z: 0, k: 1 }]; g.conf = 0;
+  X.setTransform(SC, 0, 0, SC, 0, 0); X.clearRect(0, 0, W, H); const line = (g.bg && g.bg.line) || '#1b1830';
+  const vis = []; scene.traverse((o) => { if (o.isMesh && (o.layers.mask & 1)) { vis.push([o, o.visible]); o.visible = false; } });
+  if (g.paint) { const gy = FX.project([0, 0, 0])[1]; g.paint(X, t, b, { gy: clamp(gy, H * 0.3, H * 1.2), camx: cam.position.x }); } else drawBg(g, t, b);
+  TINT3 = g.tint3d || null; for (const p of g.passes || []) pass(p, line); TINT3 = null;
+  for (const [o, v] of vis) o.visible = v;
+}
+export function hideAll() { resetPlay(); activate('__none__'); last = null; }
 /** 前もって 1 回ずつ描いておく（はじめて出たときの 3D の準備で止まらないように）。手があいているときに 1 ゲームずつ呼ぶ */
-export function warm(name) { try { drawGame(name, 0.5, 0.5, { into: 9, simple: true }); } catch (e) { console.warn(e); } hideAll(); }
+export function warm(name) { loadBg(name); try { playGame(name, { b: 0.5, t: 0.5, calls: [{ b: 0, k: 0 }], notes: [{ b: 4, k: 0, hit: null, miss: null }], end: 16, grade: 0 }, { into: 9 }); } catch (e) { console.warn(e); } hideAll(); }
 

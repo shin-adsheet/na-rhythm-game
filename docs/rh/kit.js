@@ -1,5 +1,5 @@
 // 素材キット：Kenney（CC0）の絵と 3D モデルを、キャラと同じ「フラット塗り＋太い輪郭」にそろえて使う
-import { THREE, cam, W, H, clamp, hash, D } from './core.js';
+import { THREE, cam, W, H, clamp, hash, D, LEAN } from './core.js';
 export const INK = '#1b1830';
 
 // ───────── 画像 ─────────
@@ -8,7 +8,7 @@ const SPR = ['cloud1', 'cloud2', 'cloud3', 'cloud5', 'cloud6', 'cloud7', 'cloud8
   'hills', 'hillsLarge', 'mountains', 'mountainA', 'mountainB', 'mountainC', 'cloudLayer1', 'cloudLayer2', 'cloudLayerB1'];
 const FXI = ['star_06', 'star_04', 'circle_02', 'twirl_01'];
 export const IMG = {};
-await Promise.all([...SPR.map((n) => ['spr/' + n, n]), ...FXI.map((n) => ['fx/' + n, n])].map(([p, n]) => new Promise((res) => { const im = new Image(); im.onload = () => { IMG[n] = im; res(); }; im.onerror = () => { console.log('img fail', p); res(); }; im.src = new URL(`./assets/${p}.png`, import.meta.url).href; })));
+await Promise.all([...(LEAN ? [] : SPR).map((n) => ['spr/' + n, n]), ...(LEAN ? ['star_06'] : FXI).map((n) => ['fx/' + n, n])].map(([p, n]) => new Promise((res) => { const im = new Image(); im.onload = () => { IMG[n] = im; res(); }; im.onerror = () => { console.log('img fail', p); res(); }; im.src = new URL(`./assets/${p}.png`, import.meta.url).href; })));
 
 // 形だけを 1 色でぬった版（輪郭・かすみ用）
 const SIL = new Map();
@@ -55,7 +55,9 @@ export const PAL = {
 };
 const LDIR = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
 const objCache = new Map();
-async function objText(n) { if (!objCache.has(n)) objCache.set(n, (async () => { const t = await (await fetch(new URL(`./assets/obj/${n}.obj`, import.meta.url))).text(); let m = ''; try { const r = await fetch(new URL(`./assets/obj/${n}.mtl`, import.meta.url)); if (r.ok) m = await r.text(); } catch {} return [t, m]; })()); return objCache.get(n); }
+/** 色の表（.mtl）がついている 3D だけ、いっしょに読む */
+const HAS_MTL = new Set(['cake', 'carton', 'cartonSmall', 'cookie', 'cookieChocolate', 'croissant', 'cupTea', 'cupcake', 'donutSprinkles', 'glass', 'muffin', 'mug']);
+async function objText(n) { if (!objCache.has(n)) objCache.set(n, (async () => { const t = await (await fetch(new URL(`./assets/obj/${n}.obj`, import.meta.url))).text(); let m = ''; if (HAS_MTL.has(n)) try { const r = await fetch(new URL(`./assets/obj/${n}.mtl`, import.meta.url)); if (r.ok) m = await r.text(); } catch {} return [t, m]; })()); return objCache.get(n); }
 export async function loadOBJ(name, { S = 1250, pal = {}, hide = [], layer = 2 } = {}) {
   const [txt, mtl] = await objText(name); const kd = {};
   let cm = null; for (const l of mtl.split('\n')) { const s = l.trim().split(/\s+/); if (s[0] === 'newmtl') cm = s[1]; else if (s[0] === 'Kd' && cm) { const c = s.slice(1, 4).map(Number); if (c.some((x) => x > 0)) kd[cm] = new THREE.Color(c[0], c[1], c[2]); } }

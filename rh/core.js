@@ -7,6 +7,8 @@ THREE.ColorManagement.enabled = false;
 export { THREE };
 // ゲームから使うとき：window.__RH = { W, H, beat }（画面の縦横に合わせた大きさと、曲の 1 拍の秒数）
 const CFG = (typeof window !== 'undefined' && window.__RH) || {};
+/** 「な」のゲームで遊ぶとき（window.__RH.lean）：背景は 1 枚の絵（bg/）に焼いてあるので、部屋・家具・生きもの・使わないゲームの小物は読まない・作らない */
+export const LEAN = !!CFG.lean;
 export const W = CFG.W || 1280, H = CFG.H || 720, FPS = 30;
 // 描く細かさ（実際のピクセル ÷ W）。絵の大きさの計算はいつも W×H で、実際は SC 倍の細かさで描く（スマホで軽くするため）
 export const SC = Math.max(0.3, Math.min(1, CFG.scale || 1)), PW = Math.round(W * SC), PHt = Math.round(H * SC);
@@ -64,7 +66,7 @@ export function textTex(s, { w = 512, h = 256, bg = null, color = '#fff', size =
 // ───────── キャラ ─────────
 const fix = (v) => Array.isArray(v) ? v.map(fix) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fix(x)])) : typeof v === 'string' && /^0x[0-9a-f]+$/i.test(v) ? parseInt(v, 16) : v;
 const J = async (n) => (await fetch(new URL('./' + n, import.meta.url))).json();
-const [sOpt, kOpt, nOpt] = await Promise.all([J('shia_opt.json'), J('kia5_opt.json'), J('nea_opt.json')]);   // ねあねあ（きあきあが基準・脚はしあしあ・猫耳＋サイドポニー＋黒タイツ）
+const [sOpt, kOpt, nOpt] = await Promise.all([J('shia_opt.json'), J('kia5_opt.json'), LEAN ? null : J('nea_opt.json')]);   // ねあねあ（きあきあが基準・脚はしあしあ・猫耳＋サイドポニー＋黒タイツ）
 if (!(kOpt.t.tailWag > 0.3)) kOpt.t.tailWag = 0.6;
 export function makeChar(name, scale = 1) {
   // ゲームの小さな画面では細かさ（LOD）を下げて軽くする（window.__RH.lod。なければふつう）
