@@ -1,7 +1,7 @@
 /**
  * 「Keep it alive」MV 編集台のミニゲーム（public/rh）を読みこむ。
  * public/rh は three を「three」という名前で読むので、ページの importmap で three を指しておく（index.html）。
- * 読みこみは重い（キャラ 11 人・家具の 3D）ので、タイトル画面で手があいているうちに 1 回だけ。
+ * 読みこみは軽くない（キャラ 8 人の 3D）ので、タイトル画面で手があいているうちに 1 回だけ。
  */
 import { BEAT } from './chart';
 import { perf } from './perf';

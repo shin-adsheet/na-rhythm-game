@@ -12,6 +12,9 @@ export const PAL: Record<string, string> = {
 const LDIR = new THREE.Vector3(-0.45, 0.8, 0.55).normalize();
 const textCache = new Map<string, Promise<[string, string]>>();
 
+/** 色の表（.mtl）がついている 3D。ほかは色の表を読みに行かない（public/rh/kit.js と同じ） */
+const HAS_MTL = new Set(['cake', 'carton', 'cartonSmall', 'cookie', 'cookieChocolate', 'croissant', 'cupTea', 'cupcake', 'donutSprinkles', 'glass', 'muffin', 'mug']);
+
 function assetUrl(p: string) {
   try { return new URL(`rh/assets/${p}`, document.baseURI).toString(); } catch { return `rh/assets/${p}`; }
 }
@@ -19,7 +22,7 @@ function objText(n: string) {
   if (!textCache.has(n)) textCache.set(n, (async () => {
     const t = await (await fetch(assetUrl(`obj/${n}.obj`))).text();
     let m = '';
-    try { const r = await fetch(assetUrl(`obj/${n}.mtl`)); if (r.ok) m = await r.text(); } catch { /* 色の指定がないモデル */ }
+    if (HAS_MTL.has(n)) try { const r = await fetch(assetUrl(`obj/${n}.mtl`)); if (r.ok) m = await r.text(); } catch { /* 色の指定がないモデル */ }
     return [t, m] as [string, string];
   })());
   return textCache.get(n)!;
