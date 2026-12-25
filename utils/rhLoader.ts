@@ -45,7 +45,7 @@ export function loadRH(): Promise<RHEngine | null> {
   const vw = window.innerWidth || 390, vh = window.innerHeight || 700, shownW = vw > vh ? Math.min(vh * 0.68, vw * 0.5) : Math.min(vw, 560) * 0.86, dpr = Math.min(1.35, window.devicePixelRatio || 1);
   const scale = Math.max(0.3, Math.min(0.85, (shownW * dpr) / W)) * (perf.lite ? 0.8 : 1);
   // lod：キャラの細かさ（面の数）。ゲーム機の小さな画面では 0.38 でも見た目はほぼ同じで、面の数は 1/5 くらいになる
-  (window as any).__RH = { W, H, beat: BEAT, scale, lod: perf.lite ? 0.3 : 0.38 };
+  (window as any).__RH = { W, H, beat: BEAT, scale, lod: perf.lite ? 0.3 : 0.38, lean: true };
   const url = new URL('rh/engine.js', document.baseURI).href;
   p = import(/* @vite-ignore */ url).then((m: any) => {
     const E = m as RHEngine;

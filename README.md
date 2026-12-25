@@ -129,7 +129,7 @@
 - **音**：お手本・まねの音は 7 ゲームぶん自作（`tools/sfx/make.py`）。どれも頭の 1 ミリ秒以内に立ち上がり、高さは曲のキー（ラ・ミ）に合わせてある。出番の間は曲を少し下げて、お手本を聞きとりやすくする。声で遊ぶときは、マイクが拾うので鳴らさない（見てまねする）
 - **絵**：キャラ・小物は MV 編集台「Keep it alive」のもの。カメラはゲームごとに 1 つに固定し、背景は Blender で焼いた 1 枚の絵（`public/rh/bg`。作り直すときは `tools/stage/build.sh milk` など）
 - **形**：スマホでは上に画面・下にボタン、パソコンでは左右にボタンの横長のゲーム機（`components/HeavenStage.tsx`）
-- 読みこみは重い（キャラ 11 人の 3D）ので、タイトル画面で手があいているうちに読む（`utils/rhLoader.ts`）。public/rh は three を「three」という名前で読むので、index.html の importmap で three を指している
+- 読みこみは、タイトル画面で手があいているうちにする（`utils/rhLoader.ts`）。背景は 1 枚の絵に焼いてあるので、MV 用の部屋・家具・生きもの・遊ばないゲームの小物は読まない（`window.__RH.lean`。通信が 138 件 → 約 25 件）。public/rh は three を「three」という名前で読むので、index.html の importmap で three を指している
 
 プレイ中のカットイン（節目・炎上・BAN）、special「な」、アイテムの説明は、譜面（押す所）の上か下のあいている所に出して、譜面には重ねない。
 

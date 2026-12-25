@@ -139,7 +139,7 @@ const HeavenStage: React.FC<Props> = ({ getTime, notesRef, scheduleRef, visible,
     const fx = fgc.getContext('2d')!;
     let raf = 0, lastDraw = 0, drawCost = 10, attached = false, pressAt = -9, statKey = '', dirty = true, force = false, layKey = '', L: Lay | null = null;
     let slow = 16, lastFrame = 0, step = 32;
-    let secOf: HeavenSec | null = null, mine: NoteState[] = [];
+    let secOf: HeavenSec | null = null, preOf: HeavenSec | null = null, mine: NoteState[] = [];
     const st: PlayState = { b: 0, t: 0, calls: [], notes: [], end: 16, grade: 0 };
     // 押したら A ボタンがへこむ（キーボード・タップどちらでも）。ミニゲームの絵も、押した瞬間のコマですぐ描き直す
     const onPress = () => { if (visRef.current) { pressAt = performance.now(); force = true; } };
@@ -153,6 +153,9 @@ const HeavenStage: React.FC<Props> = ({ getTime, notesRef, scheduleRef, visible,
       const now = performance.now();
       if (!vis || !sec) {          // 出番でないときは何もしない（一度だけ消しておく）
         if (dirty) { fx.setTransform(1, 0, 0, 1, 0, 0); fx.clearRect(0, 0, fgc.width, fgc.height); stat.getContext('2d')!.clearRect(0, 0, stat.width, stat.height); statKey = ''; dirty = false; }
+        // 次の出番の背景の絵を、前もって読んでおく（出てきた瞬間から背景があるように）
+        const nx = segs.find((s, i) => i > k0 && s.sec)?.sec;
+        if (nx && nx !== preOf) { const E = rhReady(); if (E) { preOf = nx; E.loadBg(nx.game); } }
         lastFrame = 0; return;
       }
       if (W < 2 || H < 2) return;          // まだ大きさがない（画面に出る前）
@@ -166,7 +169,8 @@ const HeavenStage: React.FC<Props> = ({ getTime, notesRef, scheduleRef, visible,
       if (secOf !== sec) {
         secOf = sec; mine = notesRef.current.filter((n) => n.hv && n.t >= sec.t0 && n.t < sec.t1);
         st.calls = sec.pairs.flatMap((p) => p.pat.map((x, k) => ({ b: (p.c0 + x - sec.head) / 2, k })));
-        st.notes = mine.map((n) => ({ b: (n.i - sec.head) / 2, k: n.hv!.k, hit: null, miss: null }));      // 8 分の番号から（割り算の誤差で、小節の頭がずれないように） st.end = sec.pairs.length * 8;
+        st.notes = mine.map((n) => ({ b: (n.i - sec.head) / 2, k: n.hv!.k, hit: null, miss: null }));      // 8 分の番号から（割り算の誤差で、小節の頭がずれないように）
+        st.end = sec.pairs.length * 8;
       }
       const b = (t - sec.h0) / BEAT;
       st.b = b; st.t = t;

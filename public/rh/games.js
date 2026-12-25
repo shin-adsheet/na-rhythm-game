@@ -5,14 +5,14 @@ import { camDist, loadOBJ, setTint, worldSpr, proj, INK } from './kit.js';
 import { W, H } from './core.js';
 import { JOINTS } from './joints.js';
 import { buildInstrument, mount, gripPose } from './instruments.js';
-import { THREE, scene, setCam, cam, timeAt, makeChar, base, mix, add, hitW, anticW, keys, applyPose, hold, handWorld, mesh, group, textTex, mat, E, clamp, lerp, hash, D, P, PH } from './core.js';
+import { THREE, scene, setCam, cam, timeAt, makeChar, base, mix, add, hitW, anticW, keys, applyPose, hold, handWorld, mesh, group, textTex, mat, E, clamp, lerp, hash, D, P, PH, LEAN } from './core.js';
 
 // ───────── キャラ ─────────
 export const SH = makeChar('shia'), KI = makeChar('kia'); SH.isMain = KI.isMain = true;
 // 地面より下を隠す（色は描かず、奥行きだけ書く板）
 { const occ = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true, side: THREE.DoubleSide })); occ.rotation.x = -Math.PI / 2; occ.position.y = -2; occ.renderOrder = -10; scene.add(occ); }
 export const SH2 = makeChar('shia'), KI2 = makeChar('kia'); SH2.seed = 3.3; KI2.seed = 5.1;
-export const MINI = Array.from({ length: 7 }, (_, i) => { const c = makeChar('shia', 0.5); c.seed = i * 1.7 + 0.4; return c; });
+export const MINI = Array.from({ length: LEAN ? 4 : 7 }, (_, i) => { const c = makeChar('shia', 0.5); c.seed = i * 1.7 + 0.4; return c; });
 export const ALLC = [SH, KI, SH2, KI2, ...MINI];
 
 // ───────── 効果音のイベント ─────────
@@ -113,7 +113,9 @@ function boxObj(c = 0xc8a27a, s = 1) { const g = new THREE.Group(); const b = me
 
 // ═════════ ゲーム ═════════
 export const G = {};
-function mkGame(name, title, def) { def.name = name; def.title = title; def.root = new THREE.Group(); scene.add(def.root); def.root.visible = false; G[name] = def; def.init?.(def); return def; }
+/** MV でだけ使うゲーム（遊ぶときは小物を作らない） */
+const MV_ONLY = new Set(['plane', 'flame', 'night', 'result']);
+function mkGame(name, title, def) { def.name = name; def.title = title; def.root = new THREE.Group(); scene.add(def.root); def.root.visible = false; G[name] = def; if (!LEAN || !MV_ONLY.has(name)) def.init?.(def); return def; }
 
 // ── 1. かみひこうき（8小節）──
 // ふたりが一列で右を向く。右の台の上のちびしあが紙ひこうきを投げる（投げる動き＝合図）。
@@ -392,7 +394,7 @@ mkGame('milk', 'ミルクとスプーン', {
 });
 
 // ── 3. クリッククリック（1小節）──
-G.milk.cafe = await buildCafe(G.milk.root);
+if (!LEAN) G.milk.cafe = await buildCafe(G.milk.root);
 { const ch = await loadOBJ('chairRounded', { S: 1400, layer: 0, pal: { wood: '#ff9ec7' } }); ch.rotation.y = -Math.PI / 2; ch.position.set(-500 + 140, 0, 140); G.milk.root.add(ch); G.milk.chair = ch; }
 
 // ── 3. スマホでぽちぽち（1小節）──
@@ -526,7 +528,7 @@ mkGame('count', 'かぞえうた', {
   },
   leave() { this.hammer.visible = false; MINI[1].baseScale = 0.5; },
 });
-G.count.room = await buildRoom(G.count.root, { wall: ['#d9f6e6', '#e8fbf1'], dots: 'rgba(120,200,170,0.4)', wains: ['#9fd9c0', '#7cc4a6', '#5fa98b'], floor: ['#e2b07c', '#d8a46f', '#e8b886', '#d29c66'],
+if (!LEAN) G.count.room = await buildRoom(G.count.root, { wall: ['#d9f6e6', '#e8fbf1'], dots: 'rgba(120,200,170,0.4)', wains: ['#9fd9c0', '#7cc4a6', '#5fa98b'], floor: ['#e2b07c', '#d8a46f', '#e8b886', '#d29c66'],
   items: [{ n: 'bookcaseOpen', p: [-1650 + 250, 0, -1150 + 63] }, { n: 'bear', S: 1300, p: [-2000 + 250, 0, -900], ry: 0.4 }, { n: 'rugRectangle', S: 1500, p: [1170, 2, -900], pal: { carpet: '#ffd3e6', carpetDarker: '#ffc0dc' } }, { n: 'lampRoundFloor', S: 1300, p: [1650, 0, -950] }, { n: 'pottedPlant', p: [2000, 0, -900] }] });
 G.count.boxes = [];
 for (const x of G.count.BX) { const bx = await loadOBJ('cardboardBoxOpen', { S: 1800, layer: 0, pal: { wood: '#e3b07a', woodDark: '#c48d55' } }); const piv = new THREE.Group(); bx.position.set(0.106 * 1800, 0, -0.106 * 1800); piv.add(bx); piv.position.set(x, 0, 0); G.count.root.add(piv); G.count.boxes.push(piv); }
@@ -605,7 +607,7 @@ mkGame('band', 'バンド', {
   },
   leave() { this.gt.visible = this.bs.visible = false; },
 });
-for (const [x, big] of [[-1350, 1], [1350, 1], [-1350, 0], [1350, 0]]) { const s = big ? 2000 : 1800; const sp = await loadOBJ(big ? 'speaker' : 'speakerSmall', { S: s, pal: { wood: '#2b2350', metalMedium: '#8b7cd6' } }); sp.position.set(x + 0.074 * s, big ? 0 : 1272, -700 - 0.074 * s); G.band.root.add(sp); }
+for (const [x, big] of LEAN ? [] : [[-1350, 1], [1350, 1], [-1350, 0], [1350, 0]]) { const s = big ? 2000 : 1800; const sp = await loadOBJ(big ? 'speaker' : 'speakerSmall', { S: s, pal: { wood: '#2b2350', metalMedium: '#8b7cd6' } }); sp.position.set(x + 0.074 * s, big ? 0 : 1272, -700 - 0.074 * s); G.band.root.add(sp); }
 
 // ── 8. あめのバスてい（16小節）──
 // 雨の町を歩く。きあが水たまりをジャンプ（コール）→ 1 拍うしろのしあが、同じ水たまりを同じようにジャンプ（レスポンス）
@@ -748,7 +750,7 @@ mkGame('night', 'よるのおきはい', {
   },
   leave() { this.carry.visible = false; },
 });
-G.night.room = await buildRoom(G.night.root, { noWin: true, holes: [{ x0: -350, x1: 350, y0: 310, y1: 810 }], wall: ['#4b4f9a', '#555aa8'], dots: 'rgba(255,240,180,0.25)', wains: ['#3b3a7c', '#33326c', '#2b2a5e'], floor: ['#6b5a8a', '#635284', '#72608f', '#5d4d7c'],
+if (!LEAN) G.night.room = await buildRoom(G.night.root, { noWin: true, holes: [{ x0: -350, x1: 350, y0: 310, y1: 810 }], wall: ['#4b4f9a', '#555aa8'], dots: 'rgba(255,240,180,0.25)', wains: ['#3b3a7c', '#33326c', '#2b2a5e'], floor: ['#6b5a8a', '#635284', '#72608f', '#5d4d7c'],
   items: [{ n: 'bedSingle', S: 1250, p: [-1000, 0, -1150 + 63], pal: { carpet: '#ae65fd', carpetWhite: '#e9e4ff' } }, { n: 'bear', S: 1100, p: [-1600, 0, -700], ry: 0.5, pal: { fur: '#fcba32' } }, { n: 'rugRectangle', S: 1400, p: [1100, 2, -800], pal: { carpet: '#7a6bd8', carpetDarker: '#6a5bc8' } }, { n: 'lampRoundFloor', S: 1300, p: [1700, 0, -950], pal: { lamp: '#fff1a8' } }, { n: 'bookcaseOpen', p: [2300, 0, -1150 + 63] }] });
 
 // ── 11. けっか ──
