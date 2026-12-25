@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { GameState, GameMode, Difficulty, ScoreEntry, NaParticle, NaVariant, Rarity, RunStats, Ending } from '../types';
 import { MODE_LABEL, MODE_DESC, LS_KEYS, DIFF_LABEL, DIFF_DESC } from '../constants';
-import { buildChart, BEAT, EIGHTH, timeOf } from '../utils/chart';
+import { buildChart, BEAT, EIGHTH, timeOf, barPos } from '../utils/chart';
+import { ruleOf } from '../utils/difficulty';
 import { JudgeEngine, NoteState, BurnState } from '../utils/judge';
 import {
-  gainFor, VIEWERS, FUEL_LOSS, BAN_STRIKES, BUZZ_EIGHTHS, QUOTA, MILESTONES, fmtSubs, fmtShort, Judge, comboMul, viewerMul,
+  gainFor, tuneChart, VIEWERS, BAN_STRIKES, BUZZ_EIGHTHS, QUOTA, MILESTONES, fmtSubs, fmtShort, Judge, comboMul, viewerMul,
 } from '../utils/economy';
 import { SongPlayer, playJingle } from '../utils/songPlayer';
 import { MicDetector } from '../utils/micDetector';
@@ -22,11 +23,11 @@ import { NaBubbles, FortuneCard } from './TitleToys';
 import { sfxBoing } from '../utils/titleSfx';
 import { playSfx, playSfxAt, preloadSfx, installButtonSfx, cancelPendingSfx, playTap, SfxId, SfxOpt } from '../utils/sfx';
 import Track from './Track';
-import HeavenStage from './HeavenStage';
+import HeavenStage, { consoleLayout } from './HeavenStage';
 import BurnFx, { BurnFxData } from './BurnFx';
 import { pickBurnPatterns, planBurn, judgeBurn, BURN_INFO, BurnPattern } from '../utils/burnChallenge';
 import { perf, guessLite } from '../utils/perf';
-import { buildStyleSchedule, segIndexAt, StyleSeg, TrackStyle, STYLE_INFO, heavenCallResponse, heavenGameAt, HEAVEN_SFX, HEAVEN_FAIL_SFX, HEAVEN_GAMES } from '../utils/arcade';
+import { buildStyleSchedule, forcedHeaven, segIndexAt, StyleSeg, TrackStyle, STYLE_INFO, heavenCallResponse, heavenSecAt, HeavenGame, HEAVEN_SFX, heavenRate, HEAVEN_FAIL_SFX, HEAVEN_GAMES } from '../utils/arcade';
 import EventCutIn, { CutInData } from './EventCutIn';
 import CommentStream, { CommentMood } from './CommentStream';
 import Calibration from './Calibration';
@@ -70,11 +71,19 @@ const DEFAULT_SETTINGS: Settings = { volume: 0.6, input: 'tap', tapMode: 'easy',
  * press：押した瞬間に鳴らす（スマホやワイヤレスイヤホンだと、その遅れのぶん遅れて聞こえる）
  */
 type TapSound = 'beat' | 'press' | 'off';
+/** 炎上の合図を押す音（拍ぴったりに予約して鳴らす） */
+const BURN_SFX: Record<BurnPattern, SfxId> = { apology: 'g_wood', delete: 'g_cork', dodge: 'poke_jump', repeat: 'g_tap2', mash: 'pop', hold: 'pop', silent: 'pop' };
 const tapSoundOf = (s: { tapSound?: TapSound; hitSound?: boolean }): TapSound => s.tapSound ?? (s.hitSound === false ? 'off' : 'beat');
 const canVibrate = typeof navigator !== 'undefined' && typeof (navigator as any).vibrate === 'function';
 const loadJSON = <T,>(k: string, d: T): T => { try { const v = localStorage.getItem(k); return v ? { ...d, ...JSON.parse(v) } : d; } catch { return d; } };
 const saveJSON = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* noop */ } };
-type Offsets = { mic: number | null; tap: number | null };
+/**
+ * タイミング補正（秒）。mic・tap：判定をどれだけ遅らせるか（遊ぶたびに少しずつ自動で直る）。
+ * vis：画面の「な」を、曲よりどれだけ遅らせて描くか（＝音が耳に届くまでの遅れ。タイミング合わせで測ったときだけ決まる）。
+ * 自動の補正で vis は動かさない（画面を見て押す人だと、直すたびに画面もずれて、いつまでも追いかけっこになるため）。
+ * skip：タイミング合わせを「あとで」にした（毎回は聞かない）
+ */
+type Offsets = { mic: number | null; tap: number | null; vis?: number | null; skip?: boolean };
 /** キーボードで遊ぶときのキー（どれでも同じ） */
 const PLAY_KEYS = new Set(['Space', 'Enter', 'KeyN', 'KeyF', 'KeyJ', 'KeyD', 'KeyK']);
 const INPUT_LABEL = { tap: 'キーボード・タップ', mic: '声' } as const;
@@ -130,7 +139,7 @@ const SubsCounter: React.FC<{ value: number; big?: boolean }> = ({ value, big })
       <span className={`font-black text-white tracking-tight tabular-nums ${big ? 'text-[2.6rem] sm:text-5xl md:text-6xl' : 'text-4xl'}`} style={{ WebkitTextStroke: '7px #2a1060', paintOrder: 'stroke fill' }}>
         <span ref={ref}>0</span><span ref={unitRef} className="text-[1.7rem] md:text-[2.6rem] ml-0.5" /><span className="text-xl md:text-2xl text-white/90 ml-1">人</span>
       </span>
-      <span ref={subRef} className="text-[10px] md:text-xs font-bold text-white/70 tabular-nums mt-0.5 h-[11px] md:h-[14px]" />
+      <span ref={subRef} className="text-[11px] md:text-xs font-bold text-white tabular-nums mt-0.5 h-[12px] md:h-[14px]" style={{ WebkitTextStroke: '3px #2a1060', paintOrder: 'stroke fill' }} />
     </span>
   );
 };
@@ -204,7 +213,8 @@ const Game: React.FC = () => {
   const [settings, setSettingsState] = useState<Settings>(() => loadJSON(LS_KEYS.settings, DEFAULT_SETTINGS));
   const setSettings = (p: Partial<Settings>) => setSettingsState((s) => { const n = { ...s, ...p }; saveJSON(LS_KEYS.settings, n); return n; });
   const [offsets, setOffsetsState] = useState<Offsets>(() => loadJSON(LS_KEYS.offsets, { mic: null, tap: null } as Offsets));
-  const setOffset = (k: 'mic' | 'tap', v: number | null) => setOffsetsState((o) => { const n = { ...o, [k]: v }; saveJSON(LS_KEYS.offsets, n); return n; });
+  const patchOffsets = (p: Partial<Offsets>) => setOffsetsState((o) => { const n = { ...o, ...p }; saveJSON(LS_KEYS.offsets, n); return n; });
+  const setOffset = (k: 'mic' | 'tap', v: number | null) => patchOffsets({ [k]: v });
   const offsetsRef = useRef(offsets); offsetsRef.current = offsets;
   const settingsRef = useRef(settings); settingsRef.current = settings;
   /**
@@ -258,6 +268,13 @@ const Game: React.FC = () => {
   const subsRef = useRef(0);
   const peakSubsRef = useRef(0);
   const comboRef = useRef(0);
+  /** ノリ：登録者の倍率のもと。ふつうはコンボと同じだが、のがしても（むずかしさに応じて）いくらか残る */
+  const heatRef = useRef(0);
+  /** この回の決まり（むずかしさ＋応援モード） */
+  const ruleRef = useRef(ruleOf('normal', false));
+  const rescueRef = useRef(0);
+  /** 直前の何回かの「押した時刻 − いちばん近い音符」。そろってずれていたら、その場で補正する */
+  const syncRef = useRef<{ d: number[]; n: number }>({ d: [], n: 0 });
   const viewersRef = useRef(VIEWERS.start);
   const strikesRef = useRef(0);
   const buzzUntilRef = useRef(-1);
@@ -286,6 +303,11 @@ const Game: React.FC = () => {
   // --- プレイ中（画面に出すもの） ---
   const [subs, setSubs] = useState(0);
   const [combo, setCombo] = useState(0);
+  const [heat, setHeat] = useState(0);
+  /** 助け舟：つづけて届かなかった回数と、応援モード（判定が広い・減りにくい）。クリアしたら外れる */
+  const [failStreak, setFailStreak] = useState(0);
+  const [assist, setAssist] = useState(false);
+  const assistRef = useRef(assist); assistRef.current = assist;
   /** いま配信している場所（登録者のいちばん多かったときで決まる。減っても戻らない） */
   const [stageK, setStageK] = useState(0);
   const stageKRef = useRef(0);
@@ -319,6 +341,8 @@ const Game: React.FC = () => {
   const [luckyFx, setLuckyFx] = useState(false);
   const [revealT, setRevealT] = useState(0);
   const [banFlash, setBanFlash] = useState(false);
+  /** 最後まで走りきった瞬間の大きな文字 */
+  const [finishFx, setFinishFx] = useState<'clear' | 'near' | 'end' | null>(null);
   const [storyIdx, setStoryIdx] = useState(0);
   // タイトル画面のおまけ
   const seatedReactRef = useRef<((r: Reaction) => void) | null>(null);
@@ -538,6 +562,9 @@ const Game: React.FC = () => {
 
   /* ---------------- カットイン ---------------- */
   const playNextCut = () => {
+    // 待っているうちに古くなった節目のお知らせは出さない（次の節目が来ている・7 秒以上待った）。ノルマ達成だけは必ず出す
+    const q = cutQueueRef.current, nowC = performance.now();
+    cutQueueRef.current = q.filter((c, i) => !c.at || c.quota || (nowC - c.at < 7000 && !q.slice(i + 1).some((x) => x.at)));
     if (cutCurRef.current || !cutQueueRef.current.length) return;
     // 画面チェンジの案内（切り替えの 2.3 秒前〜2.7 秒後）とかぶるカットインは、案内が終わるまで待つ
     const head = cutQueueRef.current[0];
@@ -590,7 +617,7 @@ const Game: React.FC = () => {
     while (milestoneIdxRef.current < MILESTONES.length && subsRef.current >= MILESTONES[milestoneIdxRef.current].subs) passed.push(MILESTONES[milestoneIdxRef.current++]);
     // 一気に増えて節目をいくつも飛びこえたときは、いちばん上だけ（とノルマ達成）を出す
     for (const m of passed.filter((x, i) => i === passed.length - 1 || x.subs === QUOTA[runRef.current.mode])) {
-      queueCut({ event: m.event, title: m.title, sub: m.sub, move: STAGES.find((x) => x.subs === m.subs)?.move, shield: m.shield, quota: m.subs === QUOTA[runRef.current.mode], durationMs: 2900 });
+      queueCut({ event: m.event, title: m.title, sub: m.sub, move: STAGES.find((x) => x.subs === m.subs)?.move, shield: m.shield, quota: m.subs === QUOTA[runRef.current.mode], durationMs: 2900, at: performance.now() });
       playJingle(playerRef.current?.ctx ?? null, m.subs === QUOTA[runRef.current.mode] ? 'clear' : 'milestone', settingsRef.current.volume);
     }
   };
@@ -607,8 +634,18 @@ const Game: React.FC = () => {
   };
   const checkViewers = (t: number) => {
     if (viewersRef.current >= 100 && !flagsRef.current.buzz) startBuzz(t);
-    if (viewersRef.current <= 0) finishGame('cutoff');
+    if (viewersRef.current <= 0) {
+      if (rescueRef.current > 0) {
+        // 助け舟：きあきあが宣伝してくれて、視聴者が戻る
+        rescueRef.current--;
+        setViewersV(VIEWERS.rescue);
+        queueCut({ event: 'collab', title: 'きあきあが来てくれた！', sub: '宣伝で、視聴者がもどった', durationMs: 2200 });
+        se('fanfare', { gain: 0.6 });
+      } else finishGame('cutoff');
+    }
   };
+  /** コンボが切れた。倍率のもと（ノリ）は、むずかしさに応じていくらか残る */
+  const breakCombo = () => { comboRef.current = 0; setCombo(0); heatRef.current *= ruleRef.current.comboKeep; setHeat(heatRef.current); };
 
   /* ---------------- 入力 ---------------- */
   /**
@@ -619,6 +656,11 @@ const Game: React.FC = () => {
     if (v != null) return v;
     return (playerRef.current?.outLatency() ?? 0) + (src === 'mic' ? 0.07 : 0.03);
   };
+  /**
+   * いま耳に聞こえている（はずの）曲の時刻。画面はぜんぶこれに合わせて描く。
+   * 音が耳に届くまでの遅れは、タイミング合わせで測った値を使う（ブラウザの申告は、ワイヤレスイヤホンなどで当てにならないため）。まだなら申告の値
+   */
+  const visNow = () => { const p = playerRef.current; if (!p) return 0; return p.time() - (offsetsRef.current.vis ?? p.outLatency()) * p.getRate(); };
   /** 1 プレイのズレ（押した時刻 − 音符の時刻）。結果画面で「早い／遅い」と補正のおすすめを出す */
   const dtsRef = useRef<number[]>([]);
   /** タップ音「曲に合わせる」で予約した音符 */
@@ -636,10 +678,10 @@ const Game: React.FC = () => {
     run.powerTotal++;
     if (ok) {
       run.powerOk++;
-      addSubs(gainFor(n.t, 'perfect', comboRef.current, viewersRef.current, curMul(), chartRef.current.comboFull) * (n.power === 'big' ? 1 : 0.5));
+      addSubs(gainFor(n.t, 'perfect', heatRef.current, viewersRef.current, curMul(), chartRef.current.comboFull) * (n.power === 'big' ? 1 : 0.5));
       showJudge(n.power === 'big' ? (settingsRef.current.input === 'mic' ? '大声ナイス！' : '同時押しナイス！') : 'ささやきナイス！', n.power === 'big' ? 'text-orange-300' : 'text-violet-300');
-      if (n.power === 'big') { doShake('shake', 250); se('hit_big', { gain: 0.9 }, true); }
-    } else {
+      if (n.power === 'big') { doShake('shake', 250); if (tapSoundOf(settingsRef.current) !== 'beat') se('g_hit_big', { gain: 0.9 }, true); }
+    } else if (chartRef.current.difficulty === 'hard' || settingsRef.current.input === 'mic') {      // ふつうは、できたらボーナス（できなくても何も言わない）
       showJudge(n.power === 'big' ? (settingsRef.current.input === 'mic' ? 'もっと大きく！' : '2つ同時に！') : 'もっと小さく！', 'text-violet-200');
     }
   };
@@ -655,6 +697,23 @@ const Game: React.FC = () => {
     }
     arr.push(peak); if (arr.length > 15) arr.shift();
     return lv;
+  };
+
+  /**
+   * その場で直す：いつも同じだけ早い（遅い）人は、判定のほうを寄せる。
+   * 8 回ぶんのまん中が 45ms 以上ずれていて、ばらつきが小さいときだけ。1 回のプレイで 2 回まで
+   */
+  const liveSync = (tc: number) => {
+    const q = syncRef.current, e = engineRef.current;
+    if (!e || q.n >= 2 || settingsRef.current.autoOffset === false) return;
+    let best = Infinity; for (const n of e.notes) { if (n.t < tc - 0.2) continue; if (n.t > tc + 0.2) break; if (Math.abs(tc - n.t) < Math.abs(best)) best = tc - n.t; }
+    if (Math.abs(best) > 0.17) return;
+    q.d.push(best); if (q.d.length < 8) return; if (q.d.length > 8) q.d.shift();
+    const a = [...q.d].sort((x, y) => x - y), med = (a[3] + a[4]) / 2, dev = [...a].map((x) => Math.abs(x - med)).sort((x, y) => x - y)[4];
+    if (Math.abs(med) < 0.045 || dev > 0.035) return;
+    q.n++; q.d = []; dtsRef.current = [];
+    setOffset('tap', Math.round((effOffset('tap') + med * 0.8) * 1000) / 1000);
+    showJudge('タイミングを合わせました', 'text-emerald-300');
   };
 
   const segsStyleAt = (tt: number) => { const sg = scheduleRef.current; return sg[segIndexAt(sg, tt)].style; };
@@ -690,17 +749,19 @@ const Game: React.FC = () => {
     const r = e.input(tc, posCheck ? (n) => { const hp = hitPosRef.current?.(n); return !hp || Math.hypot(hp.x - pos!.x, hp.y - pos!.y) <= hp.r; } : undefined);
     if (r.type === 'wrongSpot') { showJudge('そこじゃない', 'text-violet-200'); return; }
     const run = runRef.current;
+    if (src === 'tap') liveSync(tc);
     if (r.type === 'hit') {
       const j: Judge = r.judge;
       comboRef.current++;
       setCombo(comboRef.current);
+      heatRef.current = Math.min(chartRef.current.comboFull, heatRef.current + 1); setHeat(heatRef.current);
       run.hits++; run[j]++;
       if (comboRef.current > run.maxCombo) run.maxCombo = comboRef.current;
-      if (comboRef.current === 25 || (comboRef.current >= 50 && comboRef.current % 50 === 0)) { setComboFx({ id: performance.now(), n: comboRef.current }); se('hold_ok', { gain: 0.5, rate: 1.1 }, true); }
+      if (comboRef.current === 10 || (comboRef.current >= 25 && comboRef.current % 25 === 0)) { setComboFx({ id: performance.now(), n: comboRef.current }); se('hold_ok', { gain: 0.5, rate: 1.1 }, true); }
       const fx = effectsRef.current;
       const mul = (flagsRef.current.buzz ? 2 : 1) * (fx.some((x) => x.id === 'superchat') ? 3 : 1) * (flagsRef.current.nu ? 0.7 : 1);
       const ch = chartRef.current;
-      addSubs(gainFor(r.note.t, j, comboRef.current, viewersRef.current, mul * ch.gainMul, ch.comboFull));
+      addSubs(gainFor(r.note.t, j, heatRef.current, viewersRef.current, mul * ch.gainMul, ch.comboFull));
       // バズ中は視聴者が増えない（バズを連発しないように）
       if (!flagsRef.current.buzz) setViewersV(viewersRef.current + VIEWERS.hit[j] * ch.viewerMul);
       // 伸ばし・強弱
@@ -720,31 +781,28 @@ const Game: React.FC = () => {
       flagsRef.current.lastHit = hitRef.current;
       flagsRef.current.lastJudge = j;
       showJudge(j === 'perfect' ? 'PERFECT' : j === 'great' ? 'GREAT' : 'GOOD', j === 'perfect' ? 'text-amber-300' : j === 'great' ? 'text-pink-400' : 'text-sky-300', j === 'perfect' ? undefined : r.dt < 0 ? 'はやい' : 'おそい');
-      // タップ音（キーボード・タップのときだけ）とコンボの声
-      // してみた動画：打ったら、きあきあのお手本と同じ音（まねできた！が耳で分かる）
-      if (segsStyleAt(n.t) === 'heaven') {
-        // 早めに押したときは、その拍ぴったりに鳴らす（お手本と同じ所で鳴るので、まねできたのが耳で分かる）
-        const sx = HEAVEN_SFX[heavenGameAt(scheduleRef.current, n.t).game], pl = playerRef.current, when = pl?.ctxTimeOf(n.t);
-        if (!(TAP_ONLY || settingsRef.current.input === 'tap')) { /* 声で遊ぶときはマイクが拾うので鳴らさない */ }
-        else if (pl && when != null) playSfxAt(sx.id, Math.max(pl.ctx.currentTime, when), { ctx: pl.ctx, volume: settingsRef.current.volume, rate: sx.rate, gain: 0.95, onBeat: true });
-        else se(sx.id, { rate: sx.rate, gain: 0.95 }, true);
+      // してみた動画の「まね」の音は、お手本と同じように拍ぴったりに予約してある（下のループ）。「押した瞬間」の設定のときだけ、ここで鳴らす
+      const hv = heavenSecAt(scheduleRef.current, n.t);
+      if (src === 'tap' && tapSoundOf(settingsRef.current) === 'press') {
+        if (hv && n.hv) se(HEAVEN_SFX[hv.game].reply, { rate: heavenRate(hv.game, n.hv.k, hv.pairs[n.hv.pair].pat.length), gain: 0.95 }, true);
+        else se('g_hit', { rate: j === 'perfect' ? 1.12 : j === 'great' ? 1 : 0.88, gain: (n.vel ? Math.min(1.3, n.vel) : 1) * 0.85 }, true);
       }
-      // してみた動画は、ゲームの音（お手本と同じ音）だけにする（音が重なってずれて聞こえないように）
-      if (src === 'tap' && tapSoundOf(settingsRef.current) === 'press' && segsStyleAt(n.t) !== 'heaven') se('hit', { rate: j === 'perfect' ? 1.12 : j === 'great' ? 1 : 0.88, gain: n.vel ? Math.min(1.3, n.vel) : 1 }, true);
       // コンボの声（「コンボ！」）は、プレイの途中で耳に残って気になるので鳴らさない（文字の COMBO だけ）
       if (Math.random() < 0.18 + chaos * 0.6) spawnBackgroundNa();
       checkViewers(t);
     } else if (r.type === 'extra') {
-      comboRef.current = 0; setCombo(0);
+      const R = ruleRef.current;
       run.extras++;
-      setViewersV(viewersRef.current + VIEWERS.extra);
-      showJudge('空振り', 'text-violet-200');
+      if (R.extraBreaks) breakCombo();
+      if (R.extra) setViewersV(viewersRef.current + R.extra);
+      if (R.extra || R.extraBreaks) showJudge('空振り', 'text-violet-200');
       checkViewers(t);
     } else if (r.type === 'burnHit') {
       // 炎上チャレンジの合図に合わせられた
       const pat = r.burn.plan?.pattern;
       showJudge(pat === 'apology' ? 'ペコリ！' : pat === 'delete' ? '削除！' : pat === 'dodge' ? 'よけた！' : 'ごめん！', 'text-orange-300');
-      se(pat === 'dodge' ? 'poke_jump' : pat === 'delete' ? 'ui_close' : 'hit_big', { gain: 0.8 }, true);
+      // 音は拍ぴったりに予約してある（下のループ）。「押した瞬間」の設定のときだけ、ここで鳴らす
+      if (tapSoundOf(settingsRef.current) === 'press') se(BURN_SFX[pat ?? 'silent'], { gain: 0.9 }, true);
       setViewersV(viewersRef.current + 2);
       hitRef.current = performance.now();
     } else if (r.type === 'burnMash') {
@@ -763,9 +821,10 @@ const Game: React.FC = () => {
   const onFuel = (burnId: number, first: boolean, t: number) => {
     const run = runRef.current;
     {
-      comboRef.current = 0; setCombo(0);
-      addSubs(-subsRef.current * FUEL_LOSS);
-      setViewersV(viewersRef.current + VIEWERS.fuel);
+      const R = ruleRef.current;
+      breakCombo();
+      addSubs(-subsRef.current * R.fuelLoss);
+      setViewersV(viewersRef.current + R.fuel);
       hitRef.current = performance.now();
       showJudge('火に油', 'text-red-400');
       doShake('shake', 350);
@@ -776,7 +835,7 @@ const Game: React.FC = () => {
         run.fuels++;
         strikesRef.current++;
         setStrikes(strikesRef.current);
-        if (strikesRef.current >= BAN_STRIKES) { finishGame('ban'); return; }
+        if (R.ban && strikesRef.current >= BAN_STRIKES) { finishGame('ban'); return; }
       }
       checkViewers(t);
     }
@@ -873,37 +932,39 @@ const Game: React.FC = () => {
     prepareSong();
     if (input === 'mic') { const ok = await ensureMic(); if (!ok) return; }
     setMicTesting(false);
-    if (offsetsRef.current[input] == null) setGameState('CALIBRATE');
+    if (offsetsRef.current[input] == null && !offsetsRef.current.skip) setGameState('CALIBRATE');
     else setGameState('RULES');
   };
 
   const startPlay = async () => {
     const p = playerRef.current;
     if (!p) return;
-    const ch = buildChart(mode, settingsRef.current.difficulty || 'normal');
-    chartRef.current = ch;
+    const diff = settingsRef.current.difficulty || 'normal', rule = ruleOf(diff, assistRef.current), arcade = settingsRef.current.arcade !== false && mode !== '10s';
+    const ch = buildChart(mode, diff, { arcade, power: rule.power });
+    chartRef.current = ch; ruleRef.current = rule; rescueRef.current = rule.rescue; heatRef.current = 0; setHeat(0); syncRef.current = { d: [], n: 0 };
     clearShots(); window.setTimeout(() => { if (gameStateRef.current === 'PLAYING') requestShot('play'); }, 7000);
     // 10 秒は入門なので画面チェンジなし
-    scheduleRef.current = buildStyleSchedule(ch.endT, settingsRef.current.arcade !== false && mode !== '10s');
-    const forcedStyle = (window as any).__forceStyle as TrackStyle | undefined;      // テスト用：画面を固定
-    if (forcedStyle) scheduleRef.current = [{ t: -1e9, style: forcedStyle }];
-    // してみた動画：1 小節目はきあきあのお手本、2 小節目にあなたがまねする（音符を並べかえる）
-    ch.notes = heavenCallResponse(ch.notes, scheduleRef.current, (tt) => ch.burns.some((b) => tt > b.t0 - 3 * BEAT - 0.1 && tt < b.t1 + 1.1));
+    scheduleRef.current = buildStyleSchedule(ch.endT, arcade, diff);
+    const forcedStyle = (window as any).__forceStyle as TrackStyle | undefined;      // テスト用：画面を固定（heaven は __forceHeaven のゲームだけ）
+    if (forcedStyle) scheduleRef.current = forcedStyle === 'heaven' ? forcedHeaven(((window as any).__forceHeaven as HeavenGame[]) ?? ['milk'], ch.endT, diff) : [{ t: -1e9, style: forcedStyle }];
+    // してみた動画：1 小節目はお手本、次の小節の同じ所にあなたの「な」を置く
+    ch.notes = heavenCallResponse(ch.notes, scheduleRef.current, rule.heavenWin);
+    tuneChart(ch, mode, diff);
     heavenCueRef.current = new Set();
     segDirtyRef.current = new Set(); lastSegRef.current = 0;
     activeHoldRef.current = null; holdGapRef.current = null; lastHitRef.current = null; keysDownRef.current.clear(); pointersDownRef.current.clear();
     dtsRef.current = [];
     setTrackStyle('lane'); setStyleBanner(null); styleBannerIdRef.current = -1;
-    const eng = new JudgeEngine(ch.notes, ch.burns);
+    const eng = new JudgeEngine(ch.notes, ch.burns, rule.win);
     // 炎上チャレンジ：炎上ごとにパターンを決める（声で遊ぶときはいつも「黙れ」）
     const forcedBurn = (window as any).__forceBurn as BurnPattern | undefined;      // テスト用：炎上のパターンを固定
-    const pats = forcedBurn ? eng.burns.map(() => forcedBurn) : pickBurnPatterns(eng.burns.length, !TAP_ONLY && settingsRef.current.input === 'mic');
-    eng.burns.forEach((b, k) => { b.plan = planBurn(b.start, b.end, b.t0, b.t1, pats[k]); });
+    const pats = forcedBurn ? eng.burns.map(() => forcedBurn) : pickBurnPatterns(eng.burns.length, !TAP_ONLY && settingsRef.current.input === 'mic', diff);
+    eng.burns.forEach((b, k) => { b.plan = planBurn(b.start, b.end, b.t0, b.t1, pats[k], { d: diff, need: rule.burnNeed, mash: rule.mash }); });
     burnFxShownRef.current = new Set(); holdGapBurnRef.current = null; setBurnFx(null);
     engineRef.current = eng;
     notesRef.current = eng.notes;
     burnsRef.current = eng.burns;
-    if ((window as any).__forceBurn) { (window as any).__engBurns = eng.burns; (window as any).__engNotes = eng.notes; (window as any).__hitPosRef = hitPosRef; (window as any).__songTime = () => playerRef.current?.audibleTime() ?? 0; }
+    if ((window as any).__forceBurn) { (window as any).__engBurns = eng.burns; (window as any).__engNotes = eng.notes; (window as any).__hitPosRef = hitPosRef; (window as any).__songTime = () => visNow(); }
     (window as any).__naHook?.({ player: p, engine: eng, schedule: scheduleRef.current, chart: ch, run: () => runRef.current, input: (x?: { x: number; y: number }) => handleInputRef.current('tap', x), offset: () => effOffset('tap'), hitPos: () => hitPosRef.current, addSubs, viewers: setViewersV });      // テスト用（自動プレイ）
     runRef.current = emptyRun(mode, ch.difficulty, ch.notes.length);
     runRef.current.input = TAP_ONLY ? 'tap' : settingsRef.current.input;
@@ -915,7 +976,7 @@ const Game: React.FC = () => {
     nextSpecialRef.current = 6.5 + Math.random() * 2;
     announcedRef.current = new Set(); finishingRef.current = false; runUnlockedRef.current = [];
     setSubs(0); setCombo(0); setViewersV(VIEWERS.start); setStrikes(0); setBuzz(false); setActiveFx([]); setItemCard(null);
-    setSpecials([]); setParticles([]); setBurnNotice(null); setEnding(null); setTempMood(null); setBanFlash(false); setTimePct(1); setCommentMood('normal');
+    setSpecials([]); setParticles([]); setBurnNotice(null); setEnding(null); setTempMood(null); setBanFlash(false); setFinishFx(null); setTimePct(1); setCommentMood('normal');
     clearCuts();
     try {
       const prev: ScoreEntry[] = JSON.parse(localStorage.getItem(LS_KEYS.scores(mode, ch.difficulty)) || '[]');
@@ -1013,7 +1074,11 @@ const Game: React.FC = () => {
       }
       run.stylesSeen = seen.size;
       run.styleClean = clean;
+      const all = new Set([...(lifeRef.current.stylesSeen ?? []), ...seen]); all.delete('lane');
+      if (all.size !== (lifeRef.current.stylesSeen ?? []).length) bumpLife({ stylesSeen: [...all] });
     }
+    // 助け舟：同じ条件で続けて届かなかった回数。クリアしたら応援モードは外す
+    if (run.cleared) { setFailStreak(0); setAssist(false); } else if (run.hits > 0) setFailStreak((n) => n + 1);
 
     const go = () => {
       playerRef.current?.stop();
@@ -1056,7 +1121,11 @@ const Game: React.FC = () => {
       playJingle(playerRef.current?.ctx ?? null, 'fail', settingsRef.current.volume);
       setTimeout(go, 1300);
     } else {
-      setTimeout(go, 400);
+      // 走りきった：結果をひとことで見せてから、エンディングへ
+      const k = run.cleared ? 'clear' : run.subs >= run.quota * 0.8 ? 'near' : 'end';
+      setFinishFx(k); setBurnNotice(null);
+      if (k === 'clear') { if (voiceOn()) se('v_congrats', { gain: 0.8, delay: 0.12 }); se('fanfare', { gain: 0.7 }); doShake('shake', 260); } else se('ui_close', { gain: 0.8 });
+      setTimeout(go, k === 'clear' ? 1350 : 1050);
     }
   };
 
@@ -1087,8 +1156,24 @@ const Game: React.FC = () => {
           if (n.t < t - 0.02 || done.has(n.t) || n.res) continue;
           done.add(n.t);
           if (segsStyleAt(n.t) === 'heaven') continue;      // してみた動画はお手本の音があるので鳴らさない
-          const when = p.ctxTimeOf(n.t);
-          if (when != null) playSfxAt(n.power === 'big' ? 'hit_big' : 'hit', when, { ctx: p.ctx, volume: settingsRef.current.volume, gain: (n.vel ? Math.min(1.3, n.vel) : 1) * 0.85, onBeat: true });
+          // 拍の上は「パンッ」、ウラは少し高く軽く。毎回ほんの少しだけ高さを変えて、機械っぽくならないように
+          const when = p.ctxTimeOf(n.t), up = barPos(n.i) % 2 !== 0;
+          if (when != null) playSfxAt(n.power === 'big' ? 'g_hit_big' : 'g_hit', when, { ctx: p.ctx, volume: settingsRef.current.volume, rate: (up ? 1.14 : 1) * (0.985 + Math.random() * 0.03), gain: (n.vel ? Math.min(1.3, n.vel) : 1) * (up ? 0.72 : 0.88), onBeat: true });
+        }
+      }
+      // 炎上の合図の音も、拍ぴったりに予約する（お手本はいつも、押す合図は「曲に合わせる」のとき）。押してはいけない合図は鳴らさない
+      if (TAP_ONLY || settingsRef.current.input === 'tap') {
+        const done = tickedRef.current, ts = tapSoundOf(settingsRef.current);
+        for (const b of e.burns) {
+          const pl = b.plan; if (!pl || t < b.t0 - 0.5 || t > b.t1) continue;
+          let kd = 0, kp = 0;
+          for (const c of pl.cues) {
+            const k = c.kind === 'demo' ? kd++ : c.kind === 'press' ? kp++ : 0, key = 1e4 + c.t;
+            if (c.kind === 'avoid' || (c.kind === 'press' && ts !== 'beat') || c.t > t + 0.3 * p.getRate() || c.t < t - 0.02 || done.has(key)) continue;
+            done.add(key);
+            const when = p.ctxTimeOf(c.t);
+            if (when != null) playSfxAt(c.kind === 'demo' ? 'g_tap1' : BURN_SFX[pl.pattern], when, { ctx: p.ctx, volume: settingsRef.current.volume, rate: pl.pattern === 'repeat' ? [1, 1.122, 1.335][k % 3] : 1, gain: 1, onBeat: true });
+          }
         }
       }
       const off = effOffset(TAP_ONLY ? 'tap' : settingsRef.current.input);
@@ -1107,7 +1192,7 @@ const Game: React.FC = () => {
         if (tc >= (h.t2 ?? h.t)) {
           h.hold = 'ok'; activeHoldRef.current = null;
           run.holdsOk++;
-          addSubs(gainFor(h.t2 ?? h.t, 'perfect', comboRef.current, viewersRef.current, curMul(), ch.comboFull) * Math.max(1, ((h.t2 ?? h.t) - h.t) / 0.35) * 0.5);
+          addSubs(gainFor(h.t2 ?? h.t, 'perfect', heatRef.current, viewersRef.current, curMul(), ch.comboFull) * Math.max(1, ((h.t2 ?? h.t) - h.t) / 0.35) * 0.5);
           showJudge('なーー！ 伸ばし成功', 'text-emerald-300');
           se('hold_ok', { gain: 0.8 }, true);
           hitRef.current = nowP; flagsRef.current.lastHit = nowP;
@@ -1119,17 +1204,18 @@ const Game: React.FC = () => {
       }
       for (const ev of e.tick(tc)) {
         if (ev.type === 'miss') {
-          comboRef.current = 0; setCombo(0);
+          breakCombo();
           run.misses++;
           segDirtyRef.current.add(segIndexAt(scheduleRef.current, ev.note.t));
-          setViewersV(viewersRef.current + VIEWERS.miss);
+          setViewersV(viewersRef.current + ruleRef.current.miss);
           showJudge('MISS', 'text-violet-200');
           // してみた動画：失敗の音（ゲームごと）＋がっかりの音
-          if (segsStyleAt(ev.note.t) === 'heaven') { const fx = HEAVEN_FAIL_SFX[heavenGameAt(scheduleRef.current, ev.note.t).game]; se(fx.id, { rate: fx.rate, gain: 0.9 }, true); se('down', { gain: 0.55, rate: 1.1, delay: 0.12 }, true); }
+          const hv = heavenSecAt(scheduleRef.current, ev.note.t);
+          if (hv) { const fx = HEAVEN_FAIL_SFX[hv.game]; se(fx.id, { rate: fx.rate, gain: 0.7 }, true); se('g_fail', { gain: 0.7, delay: 0.05 }, true); }
           checkViewers(t);
           if (finishingRef.current) return;
         } else if (ev.type === 'burnMiss') {
-          setViewersV(viewersRef.current - 3);
+          setViewersV(viewersRef.current + ruleRef.current.miss * 0.7);
           showJudge('おそい…', 'text-violet-200');
         } else if (ev.type === 'burnEnd') {
           const plan = ev.burn.plan;
@@ -1153,7 +1239,7 @@ const Game: React.FC = () => {
 
       // 炎上の予告カットイン：やること（パターン）を見せる。炎上が始まるころには引っこめて、画面の合図を見せる
       for (const b of e.burns) {
-        if (!announcedRef.current.has(b.id) && t >= b.t0 - 3 * BEAT) {
+        if (!announcedRef.current.has(b.id) && t >= b.t0 - 4 * BEAT) {
           announcedRef.current.add(b.id);
           // 予告は画面のまん中のカード（burnNotice）が出すので、カットインは出さない。音だけ
           se('fire', { gain: 0.7 }, true);
@@ -1169,17 +1255,31 @@ const Game: React.FC = () => {
         else if (nowP - holdGapBurnRef.current > 220) { const r = e.fuelNow(b); if (r.type === 'fuel') onFuel(b.id, r.first, t); if (finishingRef.current) return; }
       }
 
-      // してみた動画：きあきあのお手本の音を、曲の拍ぴったりに予約する（声で遊ぶときはマイクが拾うので鳴らさない）
+      // してみた動画の音は、曲の拍ぴったりに前もって予約する（画面が重くて処理が遅れても、曲の時計どおりに鳴る。
+      // まねの音も「押してから」だと、スマホやイヤホンの遅れのぶん遅れて聞こえるので、拍で鳴らす）。声で遊ぶときはマイクが拾うので鳴らさない
       if (TAP_ONLY || settingsRef.current.input === 'tap') {
+        const cue = (key: number, tt: number, id: SfxId, rate: number, gain: number) => {
+          if (tt < t - 0.05 || tt > t + 1.2 || heavenCueRef.current.has(key)) return;
+          heavenCueRef.current.add(key);
+          const when = p.ctxTimeOf(tt);
+          if (when != null) playSfxAt(id, when, { ctx: p.ctx, volume: settingsRef.current.volume, rate, gain, onBeat: true });
+        };
         for (const sg of scheduleRef.current) {
-          if (!sg.demos) continue;
-          for (const d of sg.demos) {
-            // 1.5 秒先まで前もって予約しておく（画面が重くて処理が遅れても、音は曲の時計どおりに鳴る）
-            if (d.t < t - 0.05 || d.t > t + 1.5 || heavenCueRef.current.has(d.t)) continue;
-            heavenCueRef.current.add(d.t);
-            const sx = HEAVEN_SFX[d.game], when = p.ctxTimeOf(d.t);
-            if (when != null && !e.burns.some((b) => d.t > b.t0 - 0.2 && d.t < b.t1)) playSfxAt(sx.id, when, { ctx: p.ctx, volume: settingsRef.current.volume, rate: sx.rate * (d.big ? 0.85 : 1), gain: d.big ? 1.2 : 0.95, onBeat: true });
-          }
+          if (!sg.sec || t < sg.t - 1.3 || t > sg.sec.t1) continue;
+          const sx = HEAVEN_SFX[sg.sec.game], ts = tapSoundOf(settingsRef.current);
+          // 「せー・の」の合図（はじめのお手本の 2 拍前と 1 拍前）
+          for (const q of [2, 1]) cue(sg.sec.h0 - q * BEAT, sg.sec.h0 - q * BEAT, 'g_stick', q === 2 ? 1 : 1.12, 0.8);
+          const g = sg.sec.game, len = (pair: number) => sg.sec!.pairs[pair].pat.length;
+          for (const d of sg.demos ?? []) cue(d.t, d.t, sx.call, heavenRate(g, d.k, len(d.pair)), 1);
+          if (g === 'juggle') for (const pr of sg.sec.pairs) { const tt = timeOf(pr.c0 + 6); cue(tt, tt, 'g_kick', 1, 0.7); }      // けって渡す（まねの 1 拍前の合図にもなる）
+          if (ts === 'beat') sg.sec.pairs.forEach((pr, i) => pr.pat.forEach((x, k) => { const tt = timeOf(pr.r0 + x); cue(tt, tt, sx.reply, heavenRate(g, k, len(i)), 1); }));
+          // 1 小節ぶん全部まねできたら、小節の終わりの拍で「キラン」
+          sg.sec.pairs.forEach((pr) => {
+            const last = pr.pat[pr.pat.length - 1], tt = timeOf(pr.r0 + (last > 4 ? 7 : 6)), key = -tt;
+            if (t < tt || t > tt + 0.3 || heavenCueRef.current.has(key)) return;
+            heavenCueRef.current.add(key);
+            if (e.notes.filter((n) => n.hv && n.i >= pr.r0 && n.i < pr.r0 + 8).every((n) => n.res && n.res !== 'miss')) se('g_good', { gain: 0.6 }, true);
+          });
         }
       }
 
@@ -1195,7 +1295,9 @@ const Game: React.FC = () => {
       }
 
       // special「な」
-      if (t >= nextSpecialRef.current && t < ch.endT - 4) {
+      // してみた動画のあいだは出さない（A ボタンの上を飛ぶと、押したつもりの「な」が取られてしまうため）
+      if (t >= nextSpecialRef.current && [0, 2.5, 5].some((q) => segsStyleAt(t + q) === 'heaven')) nextSpecialRef.current = t + 0.5;
+      else if (t >= nextSpecialRef.current && t < ch.endT - 4) {
         nextSpecialRef.current = t + 11 + Math.random() * 7;
         const id = now;
         const dur = 5200;
@@ -1210,10 +1312,10 @@ const Game: React.FC = () => {
       // 画面の更新（重くならないよう 1 秒に 12 回）
       if (now - lastUi > 80) {
         lastUi = now;
-        const left = ch.firstT - p.audibleTime();   // 数え始めも、耳に聞こえている曲に合わせる
+        const left = ch.firstT - visNow();   // 数え始めも、耳に聞こえている曲に合わせる
         const bl = left / BEAT;
         // 画面の数字も、曲の「カッ」から次の「カッ」まで出す
-        const tA = p.audibleTime(), ck = COUNT_IN.findIndex(([, i], j) => tA >= timeOf(i) - 0.03 && tA < (j + 1 < COUNT_IN.length ? timeOf(COUNT_IN[j + 1][1]) - 0.03 : ch.firstT - 0.03));
+        const tA = visNow(), ck = COUNT_IN.findIndex(([, i], j) => tA >= timeOf(i) - 0.03 && tA < (j + 1 < COUNT_IN.length ? timeOf(COUNT_IN[j + 1][1]) - 0.03 : ch.firstT - 0.03));
         const cd = tA < timeOf(COUNT_IN[0][1]) - 0.03 ? (bl > 0 ? '準備して' : null) : ck >= 0 ? COUNT_IN[ck][2] : left > -0.45 ? 'な！' : null;
         setCountdown((c) => (c === cd ? c : cd));
         const pct = Math.max(0, Math.min(1, (ch.endT - t) / (ch.endT - ch.firstT)));
@@ -1223,9 +1325,9 @@ const Game: React.FC = () => {
         setCommentMood((x) => (x === m ? x : m));
         // 炎上の予告：始まる 6 秒前から、どの炎上か・やることを画面の上に出しておく（あと何秒かも）
         {
-          // 6 秒前〜3 拍前：画面の上に小さく。3 拍前〜始まり：画面のまん中に大きく（3・2・1）。そのあと 1 拍おいて合図が始まる
+          // 6 秒前〜4 拍前：画面の上に小さく。4 拍前〜始まり：画面のまん中に大きく（やること → 3・2・1）。そのあと 1 拍おいて合図が始まる
           const nb = e.burns.find((b) => b.t0 - t > 0 && b.t0 - t <= 6.5);
-          const center = !!nb && nb.t0 - t <= 3 * BEAT;
+          const center = !!nb && nb.t0 - t <= 4 * BEAT;
           const nn = nb ? { id: nb.id, pattern: (nb.plan?.pattern ?? 'silent') as BurnPattern, sec: center ? Math.ceil((nb.t0 - t) / BEAT) : Math.ceil(nb.t0 - t), center } : null;
           setBurnNotice((x) => (x?.id === nn?.id && x?.sec === nn?.sec && x?.center === nn?.center ? x : nn));
         }
@@ -1233,6 +1335,7 @@ const Game: React.FC = () => {
         const segs = scheduleRef.current;
         const k = segIndexAt(segs, t);
         setTrackStyle((x) => (x === segs[k].style ? x : segs[k].style));
+        p.duck(segs[k].style === 'heaven' && !(settingsRef.current.input === 'mic' && !TAP_ONLY) ? 0.74 : 1);      // してみた動画のあいだは、お手本の音が聞きとりやすいように曲を少し下げる
         if (k > 0 && lastSegRef.current !== k) {
           spawnSwitchBurst();
           se('mode_switch', { gain: 0.9 });            // 切り替えは休みの所なので、声で遊んでいても鳴らす
@@ -1240,12 +1343,15 @@ const Game: React.FC = () => {
         }
         lastSegRef.current = k;
         const nx = segs[k + 1];
-        const bn = nx && nx.t - t < 2.2 ? { id: k + 1, style: nx.style } : k > 0 && t - segs[k].t < 0.9 ? { id: k, style: segs[k].style } : null;
-        if (bn && bn.id === k + 1 && styleBannerIdRef.current !== bn.id) se('mode_alert', { gain: 0.8 }, true);
+        // 炎上対応のあいだは出さない（終わってから出す）。切り替わったあとも、最初の「な」が来るころまで出しておく
+        const busy = e.burns.some((b) => t > b.t0 - 0.1 && t < b.t1 - 0.05);
+        const bn = busy ? null : nx && nx.t - t < 2.2 ? { id: k + 1, style: nx.style } : k > 0 && segs[k].style !== 'heaven' && t - segs[k].t < 1.3 ? { id: k, style: segs[k].style } : null;
+        if (bn && bn.id === k + 1 && styleBannerIdRef.current !== bn.id && nx.t - t > 0.8) se('mode_alert', { gain: 0.8 }, true);
         styleBannerIdRef.current = bn?.id ?? styleBannerIdRef.current;
         setStyleBanner((x) => (x?.id === bn?.id ? x : bn));
       }
 
+      if (run.mode !== 'FULL' && t > ch.endT - 0.55) p.fadeOut(0.9);      // 最後の「な！」のあと、曲をすっと消す
       if (t >= ch.endT) finishGame('done');
     };
     raf = requestAnimationFrame(loop);
@@ -1363,8 +1469,8 @@ const Game: React.FC = () => {
   // 譜面は「耳に聞こえている所」に合わせて描く（スピーカー・イヤホンの遅れの分だけ遅らせる）
   // 画面の「な」（譜面・リング）の時計。耳に聞こえている曲の時刻より少しだけ先を描く：
   // 押してから判定に届くまでの遅れと、目で見てから指が動くまでの遅れのぶん、丸が線に重なるのを早めて、押す気持ちよさを曲に合わせる
-  const VISUAL_LEAD = 0.04;
-  const getTime = useCallback(() => (playerRef.current?.audibleTime() ?? 0) + VISUAL_LEAD, []);
+  const VISUAL_LEAD = 0.035;
+  const getTime = useCallback(() => visNow() + VISUAL_LEAD, []);
 
   /* ============================================================
    * 画面
@@ -1426,7 +1532,7 @@ const Game: React.FC = () => {
         </SetSection>
 
         <SetSection title="タイミング" right={<span className="tabular-nums">{offsets[input] == null ? '未設定' : `${Math.round(offsets[input]! * 1000)}ms`}</span>}>
-          <input id="off" aria-label="タイミング補正" type="range" min="-150" max="350" step="5" value={Math.round((offsets[input] ?? 0) * 1000)} onChange={(e) => setOffset(input, parseInt(e.target.value) / 1000)} className="w-full" style={fill(((offsets[input] ?? 0) * 1000 + 150) / 500)} />
+          <input id="off" aria-label="タイミング補正" type="range" min="-150" max="350" step="5" value={Math.round((offsets[input] ?? 0) * 1000)} onChange={(e) => { const v = parseInt(e.target.value) / 1000; patchOffsets(input === 'tap' ? { tap: v, vis: Math.max(0, v) } : { mic: v }); }} className="w-full" style={fill(((offsets[input] ?? 0) * 1000 + 150) / 500)} />
           <div className="flex justify-between text-[11px] text-white/70"><span>早く感じたら左へ</span><span>おそく感じたら右へ</span></div>
           <button onClick={async () => { setError(null); if (input === 'mic' && !(await ensureMic())) return; setGameState('CALIBRATE'); }} className="mt-2.5 w-full min-h-[46px] rounded-xl bg-[#ffd24a] text-[#1a1140] font-black text-sm active:scale-[0.98] transition-transform">曲に合わせて押して、自動で合わせる</button>
           <div className="mt-1">{sw('autooff', settings.autoOffset !== false, (v) => setSettings({ autoOffset: v }), '遊び終わるたびに、ズレを直す', 'ワイヤレスイヤホンは音が0.1〜0.3秒おくれます')}</div>
@@ -1498,7 +1604,7 @@ const Game: React.FC = () => {
     const CRACK_LINES = ['画面、バキバキ…', '修理代… 配信で稼がなきゃ', 'きあきあ、やりすぎ…', 'ひび割れ配信って、バズるかな？', 'ガラスの破片、ふまないでね', '右上で直せるって…'];
     const say = kiaOn ? 'ひぃぃ…' : reactSay?.text || (crackSeed && !crackFixing ? CRACK_LINES[storyIdx % CRACK_LINES.length] : STORY[storyIdx]?.say) || '';
     // 下のメニューとロゴをのぞいた残りに、しあしあを大きく置く
-    const menuH = 306, logoH = vsChal ? 222 : 132;
+    const menuH = 320, logoH = vsChal ? 222 : 132;
     const sceneSize = isMobile ? Math.round(Math.max(vsChal ? 110 : 150, Math.min(400, vp.w * 1.0, vp.h - menuH - logoH + 34))) : Math.round(Math.min(560, vp.h * 0.62, vp.w * 0.42));
     const seg = (on: boolean, onCls = 'bg-white text-[#1a1140]') => `relative rounded-xl font-black transition-colors active:scale-95 ${on ? onCls : 'text-white/75'}`;
     const logoLine = (t: string, cls: string) => <span className={`${cls} font-black text-white leading-none`} style={{ WebkitTextStroke: '9px #2a1060', paintOrder: 'stroke fill' }}>{t}</span>;
@@ -1570,7 +1676,7 @@ const Game: React.FC = () => {
             <div className="grid grid-cols-3 gap-1 bg-[#1d1447] border border-white/15 rounded-2xl p-1">
               {(['easy', 'normal', 'hard'] as Difficulty[]).map((d) => (
                 <button key={d} onClick={() => setSettings({ difficulty: d })}
-                  className={`${seg(difficulty === d, d === 'easy' ? 'bg-emerald-400 text-[#08281c]' : d === 'normal' ? 'bg-sky-400 text-[#062238]' : 'bg-rose-500 text-white')} py-1.5 text-sm md:text-base`}>{DIFF_LABEL[d]}</button>
+                  className={`${seg(difficulty === d, d === 'easy' ? 'bg-emerald-400 text-[#08281c]' : d === 'normal' ? 'bg-sky-400 text-[#062238]' : 'bg-rose-500 text-white')} py-1.5 text-sm md:text-base leading-tight`}>{DIFF_LABEL[d]}<span className="block text-[10px] font-bold opacity-80 mt-0.5">{DIFF_DESC[d]}</span></button>
               ))}
             </div>
             {!TAP_ONLY && (
@@ -1632,7 +1738,7 @@ const Game: React.FC = () => {
     const actionWord = input === 'mic' ? (nuNow ? '「ぬ」' : '「な」') : isMobile ? 'タップ' : '押す';
     const hasFx = (id: ItemId) => activeFx.includes(id);
     const A = playAreas();
-    const mul = comboMul(combo, chartRef.current.comboFull) * viewerMul(viewers) * (buzz ? 2 : 1);
+    const mul = comboMul(heat, chartRef.current.comboFull) * viewerMul(viewers) * (buzz ? 2 : 1), rule = ruleRef.current;
     const low = viewers <= 20;
     const viewersBox = (
       <div className={`hud-box px-2 py-1.5 ${isMobile ? 'w-[94px]' : 'w-44'} ${low ? '!border-red-400 animate-pulse' : buzz ? '!border-amber-300' : ''}`}>
@@ -1643,10 +1749,12 @@ const Game: React.FC = () => {
         <div className="h-2 md:h-2.5 bg-white/15 rounded-full overflow-hidden mt-0.5">
           <div className={`h-full rounded-full transition-[width] duration-150 ${low ? 'bg-red-500' : viewers >= 85 ? 'bg-amber-300' : 'bg-cyan-300'}`} style={{ width: `${viewers}%` }} />
         </div>
-        <div className="flex items-center gap-1 mt-1">
-          <span className="text-[9px] md:text-[10px] font-black text-white/75 mr-auto">警告</span>
-          {Array.from({ length: BAN_STRIKES }).map((_, i) => <span key={i} className={`w-2 h-2 rounded-full ${i < strikes ? 'bg-red-500 shadow-[0_0_6px_#ef4444]' : 'bg-white/20'}`} />)}
-        </div>
+        {rule.ban ? (
+          <div className="flex items-center gap-1 mt-1">
+            <span className="text-[9px] md:text-[10px] font-black text-white/75 mr-auto">警告</span>
+            {Array.from({ length: BAN_STRIKES }).map((_, i) => <span key={i} className={`w-2 h-2 rounded-full ${i < strikes ? 'bg-red-500 shadow-[0_0_6px_#ef4444]' : 'bg-white/20'}`} />)}
+          </div>
+        ) : <div className="text-[9px] md:text-[10px] font-black text-emerald-200 mt-1 leading-none text-right">{assist ? '応援モード' : '終わらない'}</div>}
       </div>
     );
     const quotaBar = (
@@ -1704,9 +1812,9 @@ const Game: React.FC = () => {
         )}
 
         {/* 判定・コンボ（譜面のすぐ上） */}
-        <div className="absolute inset-x-0 z-30 pointer-events-none flex flex-col items-center justify-end" style={{ top: A.tTop - 78, height: 74 }}>
+        <div className="absolute inset-x-0 z-30 pointer-events-none flex flex-col items-center justify-end" style={{ top: trackStyle === 'heaven' ? consoleLayout(vp.w, vp.h, { y0: A.tTop, y1: A.tBot }).bezel.y - 80 : A.tTop - 78, height: 74 }}>
           <div className="h-8 flex items-end">
-            {judge && (
+            {judge && !(trackStyle === 'heaven' && /^(PERFECT|GREAT|GOOD|MISS)$/.test(judge.text)) && (   /* してみた動画の判定は、ゲーム機の画面の中に出る */
               <div key={judge.id} className={`judge-pop judge-t flex items-baseline gap-1.5 text-[1.7rem] md:text-4xl leading-none whitespace-nowrap ${judge.cls}`}>
                 {judge.text}{judge.hint && <span className="text-xs md:text-sm text-white/90" style={{ WebkitTextStroke: '4px #1a0f3c' }}>{judge.hint}</span>}
               </div>
@@ -1718,7 +1826,7 @@ const Game: React.FC = () => {
                 <span className="combo-num text-5xl md:text-6xl tabular-nums" style={{ color: '#ffe14d' }}>{comboFx.n}</span>
                 <span className="combo-num text-2xl md:text-3xl" style={{ color: '#ff7ac2' }}>COMBO!</span>
               </div>
-            ) : combo >= 3 && (
+            ) : combo >= 3 && !(trackStyle === 'heaven' && (burnNotice || styleBanner || cutIn)) && (   /* ゲーム機の上はせまいので、お知らせと重ねない */
               <div className="flex items-baseline gap-1.5">
                 <span key={combo} className="combo-num combo-pop text-4xl md:text-5xl tabular-nums">{combo}</span>
                 <span className="combo-num text-xs md:text-sm" style={{ WebkitTextStrokeWidth: 5 }}>COMBO</span>
@@ -1736,6 +1844,8 @@ const Game: React.FC = () => {
         {/* してみた動画（リズム天国風）：画面いっぱいに切り替わる舞台（背景・3D のきあきあとしあしあ・手前の飾り）。譜面より奥 */}
         {scheduleRef.current.some((sg) => sg.style === 'heaven') && (
           <div className="absolute inset-0 z-[19] pointer-events-none">
+            {/* 横長の画面では、ゲーム機のまわりに今の場所がうっすら見える（止まった絵 1 枚なので軽い） */}
+            {trackStyle === 'heaven' && !isMobile && <div className="absolute inset-0 bg-cover bg-center opacity-40" style={{ backgroundImage: `url("${new URL(`stage/${STAGES[stageK].id}l.webp`, document.baseURI).href}")` }} />}
             <HeavenStage getTime={getTime} notesRef={notesRef} burnsRef={burnsRef} scheduleRef={scheduleRef} visible={trackStyle === 'heaven'} band={{ y0: A.tTop, y1: A.tBot }} />
           </div>
         )}
@@ -1745,7 +1855,7 @@ const Game: React.FC = () => {
             <div className="mode-change relative flex items-center gap-3 bg-[#1a1140] text-white rounded-2xl pl-3 pr-4 py-1.5 border-2 border-[#ffd24a] shadow-xl max-w-[min(94vw,520px)]">
               <span className="shrink-0 text-[10px] font-black bg-[#ffd24a] text-[#1a1140] rounded-md px-1.5 py-1 leading-tight text-center">画面<br />チェンジ</span>
               <span className="flex flex-col leading-tight min-w-0">
-                <span className="font-black text-lg md:text-xl">{styleBanner.style === 'heaven' ? HEAVEN_GAMES[scheduleRef.current[styleBanner.id]?.games?.[0] ?? 'milk'].title : STYLE_INFO[styleBanner.style].label}</span>
+                <span className="font-black text-lg md:text-xl">{styleBanner.style === 'heaven' ? HEAVEN_GAMES[scheduleRef.current[styleBanner.id]?.sec?.game ?? 'milk'].title : styleBanner.style === 'lane' ? 'ラスト！ いつもの画面' : STYLE_INFO[styleBanner.style].label}</span>
                 <span className="text-[11px] md:text-xs font-bold text-white/85">{STYLE_INFO[styleBanner.style].hint} {input === 'mic' ? `${nuNow ? '「ぬ」' : '「な」'}と言う` : styleBanner.style === 'heaven' ? '' : settings.tapMode === 'normal' ? 'そこをタップ' : isMobile ? 'タップ' : '押す'}</span>
               </span>
             </div>
@@ -1798,6 +1908,16 @@ const Game: React.FC = () => {
           );
         })()}
 
+        {/* 走りきった瞬間 */}
+        {finishFx && (
+          <div className="absolute inset-0 z-[66] pointer-events-none flex items-center justify-center overflow-hidden bg-[#0c0722]/45">
+            {finishFx === 'clear' && <span className="finish-rays absolute w-[170vmax] h-[170vmax]" aria-hidden="true" />}
+            <div className="finish-in relative text-center font-black leading-none whitespace-nowrap" style={{ color: finishFx === 'clear' ? '#ffe14d' : '#fff', WebkitTextStroke: '14px #2a1060', paintOrder: 'stroke fill' }}>
+              <div className="text-[1.25rem] md:text-3xl text-white mb-2" style={{ WebkitTextStrokeWidth: 8 }}>{finishFx === 'clear' ? '登録者 ' + fmtSubs(subs) + '人' : finishFx === 'near' ? 'あと少し！' : '配信おわり'}</div>
+              <div className="text-[3.4rem] md:text-8xl">{finishFx === 'clear' ? 'ノルマ達成！' : 'おつかれ！'}</div>
+            </div>
+          </div>
+        )}
         {/* カウントダウン（曲のイントロで数える） */}
         {countdown && (
           <div className="absolute inset-x-0 z-40 pointer-events-none flex flex-col items-center" style={{ top: Math.max(A.top.y, A.tTop - 170) }}>
@@ -1825,22 +1945,22 @@ const Game: React.FC = () => {
       case 'CALIBRATE':
         return (
           <Calibration input={input} mic={input === 'mic' ? micRef.current : null} volume={settings.volume}
-            onDone={(off) => {
-              setOffset(input, off);
+            onDone={(off, vis) => {
+              patchOffsets({ [input]: off, ...(vis != null ? { vis } : {}), skip: false });
               bumpLife({ calibrated: true });
               checkAchievements(null, false);
               micRef.current.onOnset = () => handleInputRef.current('mic');
               setGameState(playerRef.current ? 'RULES' : 'READY');
             }}
             onCancel={() => {
-              if (offsetsRef.current[input] == null) setOffset(input, 0);
+              patchOffsets({ skip: true });      // 次からは聞かない。補正は、ブラウザの申告と遊んだ結果から自動で決める
               micRef.current.onOnset = () => handleInputRef.current('mic');
               setGameState(playerRef.current ? 'RULES' : 'READY');
             }} />
         );
       case 'RULES':
         return (
-          <RulesCard mode={mode} difficulty={difficulty} input={input} onInputChange={TAP_ONLY ? undefined : async (m) => { const ok = await chooseInput(m); if (ok && offsetsRef.current[m] == null) setGameState('CALIBRATE'); }} ready={songReady} offsetMs={offsets[input] == null ? null : Math.round(offsets[input]! * 1000)}
+          <RulesCard assist={assist} mode={mode} difficulty={difficulty} input={input} onInputChange={TAP_ONLY ? undefined : async (m) => { const ok = await chooseInput(m); if (ok && offsetsRef.current[m] == null) setGameState('CALIBRATE'); }} ready={songReady} offsetMs={offsets[input] == null ? null : Math.round(offsets[input]! * 1000)}
             skip={skipRules} onSkipChange={(v) => { setSkipRules(v); try { localStorage.setItem(LS_KEYS.skipRules, v ? '1' : '0'); } catch { /* noop */ } }}
             onStart={startPlay} onCalibrate={() => setGameState('CALIBRATE')} onBack={() => { if (input === 'mic') stopMic(); setGameState('READY'); }} />
         );
@@ -1870,7 +1990,8 @@ const Game: React.FC = () => {
             onTitle={() => setGameState('READY')}
             onRetry={async () => { prepareSong(); if (input === 'mic' && !(await ensureMic())) return; setGameState('RULES'); }}
             onBook={() => setShowBook(true)}
-            autoTiming={settings.autoOffset !== false}
+            autoTiming={settings.autoOffset !== false} failStreak={failStreak} assist={assist}
+            onHelp={async (k) => { if (k === 'assist') setAssist(true); else setSettings({ difficulty: 'easy' }); prepareSong(); if (input === 'mic' && !(await ensureMic())) return; setGameState('RULES'); }}
             endSeen={countSeen(seenEndings)} endTotal={TOTAL_ENDINGS} vs={vsChal} stage={stageK} />
         );
     }
@@ -1931,7 +2052,7 @@ const Game: React.FC = () => {
       {wipe > 0 && <div key={wipe} className="wipe" aria-hidden="true"><i /><i /><i /><b>な</b></div>}
       {banFlash && playing && <div className="absolute inset-0 z-[58] bg-red-700/40 pointer-events-none flash-white" />}
 
-      {gameState !== 'PLAYING' && <AchievementToasts toasts={toasts} />}
+      {gameState !== 'PLAYING' && <AchievementToasts toasts={toasts} compact={gameState === 'RULES' && vp.w < 768} />}
       {luckyFx && (
         <div className="fixed inset-0 z-[90] pointer-events-auto flex items-center justify-center bg-fuchsia-500/30">
           <div className="absolute inset-0 bg-white flash-white" />

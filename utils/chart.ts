@@ -3,10 +3,10 @@
  *
  * 曲の解析結果（ffmpeg で読み込み、8分音符ごとの音の立ち上がりとキックの強さを測ったもの）
  *  - BPM 175 ちょうど
- *  - 8分音符の 0 番目 = 0.1886 秒（4分の拍は 0.36 秒から）
- *  - キックが抜ける所（11.2 秒・36 秒）と、50〜59 秒の静かなブレイクを「炎上した！黙れ！」区間にする
+ *  - 8分音符の 0 番目 = 0.1886 秒（4分の拍は 0.36 秒から＝奇数の番号が 4 分の拍）
+ *  - 1 小節 = 8 個。小節の頭（1 拍目）は 19, 27, 35 …。スネアは 2・4 拍目、キックは 1 拍目・2 拍目のウラ・3 拍目
  *
- * 曲を差し替えたときは、ここの数字だけ直せば譜面ごと入れ替わる。
+ * 曲を差し替えたときは、ここの数字と表だけ直せば譜面ごと入れ替わる。
  */
 import { GameMode, Difficulty } from '../types';
 
@@ -18,24 +18,54 @@ export const SONG_END = 72.7;          // 曲の長さ（秒）
 
 /** 最初の音符（8分の番号）。イントロの「カッ」に合わせた「3・2・3・2・1・GO」（GO は 13）の 1 拍あと＝バンドが入る所 */
 export const FIRST_NOTE = 15;          // ≒ 2.76 秒
-export const LAST_NOTE = 415;          // ≒ 71.33 秒
-
-/** 炎上区間（8分の番号、両端を含む） */
-export const BURNS: [number, number][] = [
-  [65, 72],     // 11.3〜12.5 秒：キックが抜ける
-  [209, 216],   // 36.0〜37.2 秒：ブレイク
-  [289, 304],   // 49.7〜52.3 秒：静かなパート（長め）
-  [321, 328],   // 55.2〜56.4 秒
-  [337, 344],   // 58.0〜59.2 秒：盛り上がる直前の溜め
-];
-
+export const BAR0 = 19;
 export const timeOf = (i: number) => GRID0 + i * EIGHTH;
 export const indexAt = (t: number) => Math.round((t - GRID0) / EIGHTH);
+export const barPos = (i: number) => (((i - BAR0) % 8) + 8) % 8;
+export const barNo = (i: number) => Math.floor((i - BAR0) / 8);
 
-/** モードは「曲のどこまで遊ぶか」。どのモードも同じ譜面の頭から */
+/**
+ * 曲の流れ（8分の番号。どれも小節の頭か、小節のまん中にそろえてある）
+ *
+ *  15〜50   いつもの画面                         イントロ
+ *  51〜58   炎上の予告（音符なし）→ 59〜74 炎上 1（2 小節。終わった所でキックが入る）
+ *  83〜121  画面 A                               盛り上がり（83 がいちばん強いキック）
+ *  131〜162 してみた動画 1（お手本 1 小節 → まね 1 小節 を 2 回）
+ *  175〜202 画面 B
+ *  203〜210 炎上の予告 → 211〜226 炎上 2          ブレイク（曲が静かになる所をぜんぶ使う）
+ *  235〜266 してみた動画 2                       ドラムが戻る
+ *  279〜290 画面 C
+ *  291〜298 炎上の予告 → 299〜314 炎上 3          静かなパート
+ *  323〜354 してみた動画 3                       2 回目のまねで、曲がいちばん盛り上がる所（347）に入る
+ *  363〜411 ラスト（いつもの画面。覚えた画面で最後まで走りきる）
+ */
+export const BURNS: [number, number][] = [[59, 74], [211, 226], [299, 314]];
+/** 炎上の前（1 小節）は音符を置かない。ここで画面のまん中に「次の炎上・やること」を出す */
+export const BURN_PRE_REST = 8;
+/** 炎上のあとも 1 小節休む（終わりの演出と、次の音符が見えるまでの間） */
+export const BURN_REST = 8;
+export const burnAt = (i: number) => BURNS.findIndex(([a, b]) => i >= a && i <= b);
+const nearBurn = (i: number) => BURNS.some(([a, b]) => i >= a - BURN_PRE_REST && i <= b + BURN_REST);
+
+/** 画面チェンジ：sw で切り替わり、head から音符（してみた動画は head からお手本）が始まる */
+export interface SwitchDef { sw: number; head: number; kind: 'board' | 'heaven' | 'lane' }
+export const SWITCHES: SwitchDef[] = [
+  { sw: 77, head: 83, kind: 'board' },
+  { sw: 123, head: 131, kind: 'heaven' },
+  { sw: 167, head: 175, kind: 'board' },
+  { sw: 227, head: 235, kind: 'heaven' },
+  { sw: 271, head: 279, kind: 'board' },
+  { sw: 315, head: 323, kind: 'heaven' },
+  { sw: 359, head: 363, kind: 'lane' },
+];
+/** 切り替えの前後は休み（切り替えの間に目を慣らす） */
+const inSwitchRest = (i: number) => SWITCHES.some((s) => i >= s.sw - 1 && i < s.head);
+
+/** モードは「曲のどこまで遊ぶか」。どのモードも同じ譜面の頭から、小節の頭の「な！」で終わる */
+export const MODE_LAST: Record<GameMode, number> = { '10s': 75, '30s': 195, 'FULL': 411 };
 export const MODE_END_TIME: Record<GameMode, number> = {
-  '10s': timeOf(FIRST_NOTE) + 10,
-  '30s': timeOf(FIRST_NOTE) + 30,
+  '10s': timeOf(MODE_LAST['10s']) + 0.75,
+  '30s': timeOf(MODE_LAST['30s']) + 0.75,
   'FULL': SONG_END,
 };
 
@@ -50,147 +80,118 @@ export interface ChartNote {
   power?: Power;             // 強弱の指定（なければどちらでもよい）
   tag?: 'cresc' | 'decresc' | 'accent';
   win?: number;              // 判定幅の倍率（してみた動画は甘め）
+  /** してみた動画：何回目の「まね」の、何個目か */
+  hv?: { pair: number; k: number };
 }
 export interface BurnSection { start: number; end: number; t0: number; t1: number; id: number }
 
-export const burnAt = (i: number) => BURNS.findIndex(([a, b]) => i >= a && i <= b);
-/** 炎上のすぐあと（6 マス）は音符を置かない。炎上中は音符を見せないので、終わってから次の「な」が見えるまでの間 */
-export const BURN_REST = 6;
-const inBurnRest = (i: number) => BURNS.some(([, b]) => i > b && i <= b + BURN_REST);
-/** 炎上の前（6 マス＝3 拍）も音符を置かない。ここで画面のまん中に「次の炎上・やること」を出す */
-export const BURN_PRE_REST = 6;
-const inBurnPre = (i: number) => BURNS.some(([a]) => i >= a - BURN_PRE_REST && i < a);
-
 /**
- * 曲の構成（8分の番号）。1 小節 = 8 個で、小節の頭（1 拍目）は 19, 27, 35 …（小節の中の位置 0〜7。偶数＝4分の拍）
- * 解析（キック・スネアの強さを 8 分ごとに測ったもの）：
- *  - スネアは位置 2・6（2 拍目・4 拍目）、キックは位置 0・3・4（1 拍目・2 拍目のウラ・3 拍目）＝「ドン、ドドン」のパターン
- *  - 盛り上がるパートの頭は 83（ここでキックが一番強い）。キックが鳴り続けるのは 75〜202・227〜290・347〜415
- *  - 最初の音符（15）はバンドが入る所。その前のイントロの「カッ」（-1・3・7・9・11・13。曲の頭から）でカウントダウン
+ * 譜面の表。1 行が 1 小節（8分 8 個）で、[かんたん, ふつう, むずかしい]。
+ *   x＝「な」　X＝アクセント（大きい「な」）　H--＝伸ばし（- の終わりまで）　.＝休み
+ * かんたん  ：1 拍目と 3 拍目が中心。ときどき「タン・タン・タン」。1 秒に 1〜3 回
+ * ふつう    ：4 分の拍（曲に合わせて手をたたく所）が中心。キックに合わせた「ドン・ドドン」（x..xx...）がたまに入る
+ * むずかしい：4 分＋キックのウラ＋短い連打
+ * 炎上・画面チェンジ・してみた動画にかかる所は、自動で休みになる（画面チェンジを切ったときは、その小節もふつうに遊べる）
  */
-type Section = 'intro' | 'drive' | 'break' | 'drive2' | 'quiet' | 'final';
-export const sectionOf = (i: number): Section =>
-  i < 75 ? 'intro' : i <= 202 ? 'drive' : i <= 226 ? 'break' : i <= 290 ? 'drive2' : i <= 346 ? 'quiet' : 'final';
-export const BAR0 = 19;
-export const barPos = (i: number) => (((i - BAR0) % 8) + 8) % 8;
-export const barNo = (i: number) => Math.floor((i - BAR0) / 8);
+const BARS: [number, string, string, string][] = [
+  [-1, '....x...', '....x.x.', '....x.x.'],
+  // いつもの画面
+  [0, 'x...x...', 'x.x.x...', 'x.x.x.x.'],
+  [1, 'x...x...', 'x.x.x...', 'x..xx.x.'],
+  [2, 'x.x.x...', 'x.x.x.x.', 'x.x.x.x.'],
+  [3, 'x...H--.', 'x.x.H--.', 'x..xH--.'],
+  // 10 秒モードだけ（ほかのモードはここが炎上）
+  [4, 'x...x...', 'x.x.x...', 'x..xx.x.'],
+  [5, 'x.x.x...', 'x..xx...', 'x.xxx.x.'],
+  [6, 'x...H--.', 'x.x.H--.', 'x.xxH--.'],
+  [7, 'X.......', 'X.......', 'X.......'],
+  // 画面 A（盛り上がり）
+  [8, 'X.x.x...', 'X.x.x.x.', 'X.x.x.x.'],
+  [9, 'x...x...', 'x.x.x...', 'x..xx.x.'],
+  [10, 'x.x.x...', 'x..xx...', 'x.xxx.x.'],
+  [11, 'x...x...', 'x.x.x.x.', 'x..xx.xx'],
+  [12, 'x...H--.', 'x.x.H--.', 'x.xxH--.'],
+  [13, 'x...x...', 'x.x.x...', 'x.x.x.x.'],
+  // してみた動画 1（画面チェンジを切ったとき）
+  [14, 'X.x.x...', 'X.x.x.x.', 'X.x.x.x.'],
+  [15, 'x...x...', 'x..xx...', 'x..xx.xx'],
+  [16, 'x.x.x...', 'x.x.x.x.', 'x.xxx.x.'],
+  [17, 'x...H--.', 'x.x.H--.', 'x..xH--.'],
+  [18, 'x...x...', 'x.x.x...', 'x.x.x.x.'],
+  // 画面 B
+  [19, '....x...', '....x.x.', '....x.x.'],
+  [20, 'x.x.x...', 'x.x.x.x.', 'x..xx.x.'],
+  [21, 'x...x...', 'x..xx...', 'x.xxx.x.'],
+  [22, 'X.x.x...', 'X.x.x.x.', 'X..xx.xx'],
+  [23, 'x...x...', 'x.x.x...', 'x.x.x.x.'],
+  // してみた動画 2（画面チェンジを切ったとき）
+  [27, 'X.x.x...', 'X.x.x.x.', 'X.x.x.x.'],
+  [28, 'x...x...', 'x..xx...', 'x..xx.x.'],
+  [29, 'x.x.x...', 'x.x.x.x.', 'x.xxx.xx'],
+  [30, 'x...H--.', 'x.x.H--.', 'x..xH--.'],
+  [31, 'x...x...', 'x.x.x...', 'x.x.x.x.'],
+  // 画面 C（だんだん小さく）
+  [32, '....x...', '....x.x.', '....x.xx'],
+  [33, 'x...H--.', 'x.x.H--.', 'x..xH--.'],
+  // してみた動画 3（画面チェンジを切ったとき。静かなパート → 盛り上がり）
+  [38, 'H-----..', 'H-----..', 'x.x.H--.'],
+  [39, 'x...x...', 'x.x.x...', 'x.x.x.x.'],
+  [40, 'x.x.x...', 'x.x.x.x.', 'x..xx.x.'],
+  [41, 'X...x...', 'X.x.x...', 'X.x.x.x.'],
+  [42, 'x...x...', 'x.x.x...', 'x..xx.x.'],
+  // ラスト
+  [43, 'X.x.x...', 'X.x.x.x.', 'X.x.x.x.'],
+  [44, 'x...x...', 'x..xx...', 'x..xx.xx'],
+  [45, 'x.x.x...', 'x.x.x.x.', 'x.xxx.x.'],
+  [46, 'x...H--.', 'x.x.H--.', 'x.xxH--.'],
+  [47, 'X.x.x...', 'X..xx.x.', 'X..xx.xx'],
+  [48, 'x.x.x.x.', 'x.x.x.x.', 'xxxxx.x.'],
+  [49, 'H-----..', 'H-----..', 'H-----..'],
+];
 
-/** 画面チェンジの切り替え位置（小節の頭・8分の番号）。その前の 6 個は休みにして、切り替えの間に目を慣らす */
-export const SWITCH_AT = [51, 99, 139, 179, 227, 259, 307, 355, 387];
-export const SWITCH_REST = 6;
-const inSwitchRest = (i: number) => SWITCH_AT.some((s) => i >= s - SWITCH_REST && i < s);
-
-/**
- * 難易度ごとの「その 8 分に音符を置くか」
- *  かんたん：2 分〜4 分だけ（声でも無理なく言える。1 秒に 3 回まで）
- *  ふつう　：4 分＋曲のキックに合わせた 8 分（2 拍目のウラ）。4 小節ごとに息つぎ
- *  むずかしい：8 分の連続（息つぎの休みだけ）
- */
-function place(i: number, d: Difficulty): boolean {
-  const p = barPos(i), bar = barNo(i), sec = sectionOf(i);
-  const lastOf4 = bar % 4 === 3;          // 4 小節のまとまりの最後
-  switch (d) {
-    case 'easy':
-      if (p % 2) return false;
-      if (sec === 'quiet') return p === 0;
-      if (sec === 'intro' || sec === 'break') return p === 0 || p === 4;
-      if (lastOf4) return p === 0 || p === 4;
-      return p !== 6;
-    case 'normal':
-      if (sec === 'quiet') return p === 0 || p === 4;
-      if (sec === 'intro') return p % 2 === 0 && !(p === 6 && bar % 2 === 1);
-      if (sec === 'break') return p % 2 === 0;
-      if (lastOf4 && p >= 6) return false;   // 息つぎ
-      if (p % 2 === 0) return true;
-      if (p === 3) return true;              // キックのウラ（2 拍目のウラ）
-      return sec === 'drive2' && p === 5 && bar % 2 === 1;
-    case 'hard':
-    default:
-      if (lastOf4 && p === 7) return false;
-      if (sec === 'quiet') return p % 2 === 0;
-      return true;
-  }
-}
-
-/**
- * 特殊譜面
- *  伸ばし：4 小節のまとまりの最後（3 拍目から小節の終わりまで「なーー」）・静かなパート（1 小節近く伸ばす）・曲の最後
- *  大きい「な」：盛り上がるパートの 4 小節ごとの頭
- *  だんだん大きく：ブレイク前（187〜202）と曲の最後（403〜415）
- *  だんだん小さく：静かなパートに入る前（275〜290）
- */
-export const CRESC: [number, number][] = [[187, 202], [403, 415]];
+/** だんだん大きく（ブレイク前・曲の最後）、だんだん小さく（静かなパートの前） */
+export const CRESC: [number, number][] = [[187, 202], [395, 411]];
 export const DECRESC: [number, number][] = [[275, 290]];
-function addSpecials(notes: ChartNote[], mode: GameMode, endT: number, useBurns: boolean) {
-  const blocked = (i: number) => (useBurns && (burnAt(i) >= 0 || inBurnRest(i) || inBurnPre(i))) || (mode !== '10s' && inSwitchRest(i));
-  const remove = new Set<number>();
-  const makeHold = (n: ChartNote, len: number) => {
-    const iEnd = n.i + len;
-    for (let k = n.i; k <= iEnd; k++) if (blocked(k)) return;
-    const t2 = Math.min(timeOf(iEnd) - 0.02, SONG_END - 0.15);
-    if (t2 >= endT - 0.15 || t2 - n.t < 0.3) return;
-    n.kind = 'hold'; n.t2 = t2;
-    for (const m of notes) if (m.i > n.i && m.i < iEnd) remove.add(m.i);
-  };
-  for (const n of notes) {
-    const p = barPos(n.i), bar = barNo(n.i), sec = sectionOf(n.i);
-    if (sec === 'quiet' && p === 0) makeHold(n, 6);
-    else if (bar % 4 === 3 && p === 4 && sec !== 'quiet' && sec !== 'break') makeHold(n, 4);
-  }
-  const last = notes[notes.length - 1];
-  if (last && mode === 'FULL' && !last.kind) makeHold(last, 6);   // 曲の最後は「なーーー」
-  for (const n of notes) {
-    if (remove.has(n.i)) continue;
-    const p = barPos(n.i), bar = barNo(n.i), sec = sectionOf(n.i);
-    const inR = (rs: [number, number][]) => rs.find(([a, b]) => n.i >= a && n.i <= b);
-    const c = inR(CRESC), dc = inR(DECRESC);
-    if (c) {
-      const k = (n.i - c[0]) / (c[1] - c[0]);
-      n.vel = 0.6 + 0.95 * k; n.tag = 'cresc';
-    } else if (dc) {
-      const k = (n.i - dc[0]) / (dc[1] - dc[0]);
-      n.vel = 1.55 - 0.95 * k; n.tag = 'decresc';
-    } else if (p === 0 && bar % 4 === 0 && (sec === 'drive' || sec === 'drive2' || sec === 'final')) {
-      n.vel = 1.45; n.tag = 'accent';
-    }
-    if (n.vel != null) n.power = n.vel >= 1.35 ? 'big' : n.vel <= 0.75 ? 'small' : undefined;
-  }
-  for (let k = notes.length - 1; k >= 0; k--) if (remove.has(notes[k].i)) notes.splice(k, 1);
-}
+const COL: Record<Difficulty, 1 | 2 | 3> = { easy: 1, normal: 2, hard: 3 };
 
-/** 登録者の増え方の基準（曲が進むほど大きい）。難易度で音符の数が違っても、ノルマへの届きやすさをそろえるのに使う */
-const weightAt = (t: number) => Math.pow(10, Math.max(0, t - 3.1) / 19);
+/** 登録者の増え方の基準（曲が進むほど大きい）。economy.ts の baseAt と同じ伸び */
+export const weightAt = (t: number) => Math.pow(10, Math.max(0, t - 3.1) / 19);
+export const sumWeight = (notes: { t: number }[]) => notes.reduce((a, x) => a + weightAt(x.t), 0);
 
-function rawChart(mode: GameMode, d: Difficulty) {
-  const endT = MODE_END_TIME[mode];
-  const useBurns = mode !== '10s';          // 10 秒は入門なので炎上なし
+/**
+ * 譜面を作る。arcade＝画面チェンジあり（切り替えの前後が休みになる）。power＝強弱（2 本指・大声）の指定をつける
+ */
+export function buildChart(mode: GameMode, d: Difficulty = 'normal', opt: { arcade?: boolean; power?: boolean } = {}) {
+  const arcade = (opt.arcade ?? true) && mode !== '10s', power = opt.power ?? d !== 'easy';
+  const endT = MODE_END_TIME[mode], last = MODE_LAST[mode], useBurns = mode !== '10s';     // 10 秒は入門なので炎上なし
+  const blocked = (i: number) => i < FIRST_NOTE || i > last || (useBurns && nearBurn(i)) || (arcade && inSwitchRest(i));
   const notes: ChartNote[] = [];
-  for (let i = FIRST_NOTE; i <= LAST_NOTE; i++) {
-    const t = timeOf(i);
-    if (t >= endT) break;
-    if (useBurns && (burnAt(i) >= 0 || inBurnRest(i) || inBurnPre(i))) continue;
-    if (mode !== '10s' && inSwitchRest(i)) continue;
-    if (!place(i, d)) continue;
-    notes.push({ i, t, strong: barPos(i) % 2 === 0 });   // 4分の拍＝大きい丸
+  for (const row of BARS) {
+    const head = BAR0 + row[0] * 8, s = row[COL[d]];
+    for (let p = 0; p < 8; p++) {
+      const ch = s[p], i = head + p;
+      if (ch !== 'x' && ch !== 'X' && ch !== 'H') continue;
+      if (blocked(i)) continue;
+      const n: ChartNote = { i, t: timeOf(i), strong: p % 2 === 0 };
+      if (ch === 'X' || (i === last && mode !== 'FULL')) { n.vel = 1.45; n.tag = 'accent'; }
+      if (ch === 'H' && i !== last || (ch === 'H' && mode === 'FULL')) {
+        let e = p; while (s[e + 1] === '-') e++;
+        const t2 = Math.min(timeOf(head + e + 1) - 0.02, SONG_END - 0.15);
+        if (t2 - n.t > 0.3) { n.kind = 'hold'; n.t2 = t2; }
+      }
+      notes.push(n);
+    }
   }
-  addSpecials(notes, mode, endT, useBurns);
+  const inR = (i: number, rs: [number, number][]) => rs.find(([a, b]) => i >= a && i <= b);
+  for (const n of notes) {
+    const c = inR(n.i, CRESC), dc = inR(n.i, DECRESC);
+    if (c && !n.tag) { n.vel = 0.75 + 0.7 * ((n.i - c[0]) / (c[1] - c[0])); n.tag = 'cresc'; }
+    else if (dc) { n.vel = 1.4 - 0.7 * ((n.i - dc[0]) / (dc[1] - dc[0])); n.tag = 'decresc'; }
+    if (power && n.kind !== 'hold' && n.vel != null) n.power = n.vel >= 1.35 ? 'big' : n.vel <= 0.8 ? 'small' : undefined;
+  }
   const burns: BurnSection[] = useBurns ? BURNS
     .map(([a, b], id) => ({ start: a, end: b, t0: timeOf(a) - EIGHTH / 2, t1: timeOf(b) + EIGHTH / 2, id }))
-    .filter((s) => s.t0 < endT) : [];
-  return { notes, burns, endT, firstT: timeOf(FIRST_NOTE) };
+    .filter((s) => s.t1 < endT) : [];
+  return { notes, burns, endT, firstT: timeOf(FIRST_NOTE), difficulty: d, arcade, gainMul: 1, viewerMul: 1, comboFull: 30 };
 }
-
-export function buildChart(mode: GameMode, d: Difficulty = 'normal') {
-  const c = rawChart(mode, d);
-  // むずかしいを基準に、1 音符あたりの登録者の増え方を大きくする
-  const w = (n: ChartNote[]) => n.reduce((a, x) => a + weightAt(x.t), 0);
-  const gainMul = d === 'hard' ? 1 : w(rawChart(mode, 'hard').notes) / Math.max(1e-9, w(c.notes));
-  // 視聴者ゲージの増え方も、音符が少ないほど大きく
-  const density = rawChart(mode, 'hard').notes.length / Math.max(1, c.notes.length);
-  return { ...c, gainMul, viewerMul: Math.sqrt(density), comboFull: Math.max(15, Math.round(60 / density)), difficulty: d };
-}
-
-/** 判定の幅（秒） */
-export const WIN_PERFECT = 0.040;
-export const WIN_GREAT = 0.075;
-export const WIN_GOOD = 0.100;
+export type Chart = ReturnType<typeof buildChart>;

@@ -9,13 +9,24 @@ import { perf } from './perf';
 /** してみた動画のゲーム機の画面の縦横（横 ÷ 縦）。HeavenStage の画面の枠もこの形 */
 export const HEAVEN_SCREEN_ASPECT = 10 / 9;
 
+/** ミニゲームに渡す、いまの状態（public/rh/play.js の先頭の説明と同じ） */
+export interface PlayState {
+  /** 曲の拍（最初のお手本の小節の頭が 0）と、曲の秒 */
+  b: number; t: number;
+  /** お手本の拍・まねの拍。k＝その小節の何個目か。hit・miss＝起きた拍 */
+  calls: { b: number; k: number }[];
+  notes: { b: number; k: number; hit: number | null; miss: number | null; j?: string }[];
+  /** 最後のまねの小節が終わる拍・できばえ（0〜2） */
+  end: number; grade: number;
+}
 export interface RHEngine {
   canvas: HTMLCanvasElement;
   /** 3D の画面（かんたん背景のときは、ここに仕上げまで描く） */
   glCanvas?: HTMLCanvasElement;
   SIZE: { W: number; H: number };
   TITLES: Record<string, string>;
-  drawGame: (name: string, b: number, t: number, opt?: { into?: number; fail?: number; failWho?: 'shia' | 'kia'; failAge?: number; keep?: number; simple?: boolean; punch?: number; shake?: number; gl?: boolean }) => void;
+  playGame: (name: string, st: PlayState, opt?: { into?: number }) => void;
+  loadBg: (name: string) => { p: Promise<boolean> };
   hideAll: () => void;
   warm?: (name: string) => void;
 }
@@ -31,8 +42,8 @@ export function loadRH(): Promise<RHEngine | null> {
   // 実際に描く細かさ（scale）だけ、画面に映る大きさに合わせて下げる（スマホの画面は 300px くらいなので、そんなに細かくなくてよい）
   const a = HEAVEN_SCREEN_ASPECT;
   const W = Math.round(Math.sqrt(1280 * 720 * a)), H = Math.round(W / a);
-  const shownW = Math.min(window.innerWidth || 390, 560) * 0.8, dpr = Math.min(1.25, window.devicePixelRatio || 1);
-  const scale = Math.max(0.3, Math.min(0.8, (shownW * dpr) / W)) * (perf.lite ? 0.8 : 1);
+  const vw = window.innerWidth || 390, vh = window.innerHeight || 700, shownW = vw > vh ? Math.min(vh * 0.68, vw * 0.5) : Math.min(vw, 560) * 0.86, dpr = Math.min(1.35, window.devicePixelRatio || 1);
+  const scale = Math.max(0.3, Math.min(0.85, (shownW * dpr) / W)) * (perf.lite ? 0.8 : 1);
   // lod：キャラの細かさ（面の数）。ゲーム機の小さな画面では 0.38 でも見た目はほぼ同じで、面の数は 1/5 くらいになる
   (window as any).__RH = { W, H, beat: BEAT, scale, lod: perf.lite ? 0.3 : 0.38 };
   const url = new URL('rh/engine.js', document.baseURI).href;

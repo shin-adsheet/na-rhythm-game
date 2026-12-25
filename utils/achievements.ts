@@ -13,6 +13,7 @@ export interface LifetimeStats {
   screenBroken?: boolean;  // きあきあに画面を割られた
   screenDead?: boolean;    // きあきあを 3 回怒らせて、画面がこわれた（ゲームオーバー）
   fortunes?: number;       // な占いを見た回数
+  stylesSeen?: string[];   // 見たことのある画面チェンジ
 }
 const DEFAULT_LIFETIME: LifetimeStats = { plays: 0, totalHits: 0, totalPokes: 0, calibrated: false, itemsSeen: [], titlePops: 0, screenBroken: false, fortunes: 0 };
 
@@ -33,15 +34,15 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'clear_30s', group: 'クリア', title: '30秒で銀の盾', description: '30秒モードのノルマを達成', icon: '中', rarity: 'normal' },
   { id: 'clear_full', group: 'クリア', title: 'フルでダイヤ', description: 'フルモードのノルマを達成', icon: '完', rarity: 'rare' },
   // --- うまさ ---
-  { id: 'combo_50', group: 'うまさ', title: '50コンボ', description: '1 回のプレイで 50 コンボ', icon: '50', rarity: 'normal' },
-  { id: 'combo_100', group: 'うまさ', title: '100コンボ', description: '1 回のプレイで 100 コンボ', icon: '百', rarity: 'uncommon' },
-  { id: 'combo_200', group: 'うまさ', title: '200コンボ', description: '1 回のプレイで 200 コンボ', icon: '二', rarity: 'rare' },
-  { id: 'perfect_80', group: 'うまさ', title: 'ズレない人', description: 'PERFECT 80% 以上でノルマ達成', icon: '正', rarity: 'rare' },
+  { id: 'combo_50', group: 'うまさ', title: '30コンボ', description: '1 回のプレイで 30 コンボ', icon: '30', rarity: 'normal' },
+  { id: 'combo_100', group: 'うまさ', title: '60コンボ', description: '1 回のプレイで 60 コンボ', icon: '60', rarity: 'uncommon' },
+  { id: 'combo_200', group: 'うまさ', title: 'フルコンボ', description: '30秒かフルで、最初から最後までコンボをつなぐ', icon: '全', rarity: 'rare' },
+  { id: 'perfect_80', group: 'うまさ', title: 'ズレない人', description: 'PERFECT 90% 以上でノルマ達成', icon: '正', rarity: 'rare' },
   { id: 'nomiss', group: 'うまさ', title: 'ノーミス', description: 'どれかのモードを MISS・空振り・炎上なしで完走', icon: '無', rarity: 'rare' },
   { id: 'nomiss_full', group: 'うまさ', title: 'フルノーミス', description: 'フルを MISS・空振り・炎上なしで完走', icon: '極', rarity: 'ultra' },
   // --- 炎上 ---
-  { id: 'calm_1', group: '炎上', title: '鎮火', description: '炎上を 1 回、黙って乗り切る', icon: '静', rarity: 'normal' },
-  { id: 'calm_all', group: '炎上', title: '炎上対応のプロ', description: 'フルで炎上を 5 回すべて黙って乗り切る', icon: '盾', rarity: 'rare' },
+  { id: 'calm_1', group: '炎上', title: '鎮火', description: '炎上を 1 回、乗り切る', icon: '静', rarity: 'normal' },
+  { id: 'calm_all', group: '炎上', title: '炎上対応のプロ', description: 'フルで炎上を 3 回とも乗り切る', icon: '盾', rarity: 'rare' },
   { id: 'fuel', group: '炎上', title: '火に油', description: '炎上中に声を出す', icon: '油', rarity: 'normal', secret: true },
   { id: 'ban', group: '炎上', title: 'BANされた', description: '警告 3 回で BAN される', icon: '禁', rarity: 'uncommon', secret: true },
   { id: 'cutoff', group: '炎上', title: '過疎', description: '視聴者ゲージ 0 で配信終了', icon: '過', rarity: 'normal', secret: true },
@@ -59,10 +60,10 @@ export const ACHIEVEMENTS: Achievement[] = [
   // --- おまけ ---
   { id: 'first_na', group: 'おまけ', title: 'はじめての「な」', description: '名を 1 回伝える', icon: '初', rarity: 'normal' },
   { id: 'calibrated', group: 'おまけ', title: '音声チェック', description: 'タイミング合わせをする', icon: '声', rarity: 'normal' },
-  { id: 'hold_5', group: 'うまさ', title: '伸ばし上手', description: '1 回のプレイで「なーー」（伸ばし）を 5 回最後まで伸ばす', icon: '伸', rarity: 'uncommon' },
-  { id: 'power_10', group: 'うまさ', title: '強弱マスター', description: '1 回のプレイで、大きい「な」・小さい「な」を 10 回きめる', icon: '強', rarity: 'rare' },
+  { id: 'hold_5', group: 'うまさ', title: '伸ばし上手', description: '1 回のプレイで「なーー」（伸ばし）を 4 回最後まで伸ばす', icon: '伸', rarity: 'uncommon' },
+  { id: 'power_10', group: 'うまさ', title: '強弱マスター', description: '1 回のプレイで、大きい「な」・小さい「な」を 5 回きめる（ふつう・むずかしい）', icon: '強', rarity: 'rare' },
   { id: 'voice_full', group: 'クリア', title: '声だけで登録者 1000 万人', description: '声で遊んでフルをクリアする', icon: '声', rarity: 'rare' },
-  { id: 'arcade_tour', group: 'おまけ', title: 'ゲーセンめぐり', description: '1 回のプレイで、画面チェンジを 8 種類ぜんぶ見る', icon: '筐', rarity: 'uncommon' },
+  { id: 'arcade_tour', group: 'おまけ', title: 'ゲーセンめぐり', description: '画面チェンジの 9 種類を、ぜんぶ見る', icon: '筐', rarity: 'uncommon' },
   { id: 'kia_punch', group: 'おまけ', title: 'きあきあの鉄拳', description: 'しあしあをさわりすぎて、きあきあに画面を割られる', icon: '拳', rarity: 'rare', secret: true },
   { id: 'kia_gameover', group: 'おまけ', title: '画面ごと終了', description: 'きあきあを 3 回怒らせて、画面がこわれる', icon: '終', rarity: 'ultra', secret: true },
   { id: 'title_pop_50', group: 'おまけ', title: '「な」割り職人', description: 'タイトル画面でふわふわの「な」を合計 50 点ぶん割る', icon: '割', rarity: 'uncommon' },
@@ -106,13 +107,13 @@ export function evaluate(
   c('clear_30s', done && !!r.cleared && r.mode === '30s');
   c('clear_full', done && !!r.cleared && r.mode === 'FULL');
 
-  c('combo_50', (r.maxCombo ?? 0) >= 50); c('combo_100', (r.maxCombo ?? 0) >= 100); c('combo_200', (r.maxCombo ?? 0) >= 200);
-  c('perfect_80', done && !!r.cleared && (r.hits ?? 0) > 0 && (r.perfect ?? 0) / (r.hits ?? 1) >= 0.8);
+  c('combo_50', (r.maxCombo ?? 0) >= 30); c('combo_100', (r.maxCombo ?? 0) >= 60); c('combo_200', done && r.mode !== '10s' && (r.notesTotal ?? 0) > 0 && (r.maxCombo ?? 0) >= (r.notesTotal ?? 1));
+  c('perfect_80', done && !!r.cleared && (r.hits ?? 0) > 0 && (r.perfect ?? 0) / (r.hits ?? 1) >= 0.9);
   c('nomiss', clean);
   c('nomiss_full', clean && r.mode === 'FULL');
 
   c('calm_1', (r.burnsKept ?? 0) >= 1);
-  c('calm_all', done && r.mode === 'FULL' && (r.burnsTotal ?? 0) >= 5 && r.burnsKept === r.burnsTotal);
+  c('calm_all', done && r.mode === 'FULL' && (r.burnsTotal ?? 0) >= 3 && r.burnsKept === r.burnsTotal);
   c('fuel', (r.fuels ?? 0) >= 1);
   c('ban', !!r.ban);
   c('cutoff', !!r.cutoff && (r.hits ?? 0) > 0);
@@ -122,7 +123,7 @@ export function evaluate(
   c('item_1', (r.items ?? 0) >= 1); c('item_5', (r.items ?? 0) >= 5);
   c('item_all', life.itemsSeen.length >= ITEMS.length);
 
-  c('arcade_tour', (r.stylesSeen ?? 0) >= 8); c('hold_5', (r.holdsOk ?? 0) >= 5); c('power_10', (r.powerOk ?? 0) >= 10); c('voice_full', done && !!r.cleared && r.mode === 'FULL' && r.input === 'mic'); c('ending_3', endingsSeen >= 3); c('ending_8', endingsSeen >= 8); c('ending_all', endingsSeen >= totalEndings);
+  c('arcade_tour', (life.stylesSeen ?? []).length >= 9); c('hold_5', (r.holdsOk ?? 0) >= 4); c('power_10', (r.powerOk ?? 0) >= 5); c('voice_full', done && !!r.cleared && r.mode === 'FULL' && r.input === 'mic'); c('ending_3', endingsSeen >= 3); c('ending_8', endingsSeen >= 8); c('ending_all', endingsSeen >= totalEndings);
 
   c('first_na', (r.hits ?? 0) >= 1 || life.totalHits >= 1);
   c('calibrated', life.calibrated);

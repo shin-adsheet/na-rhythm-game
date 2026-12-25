@@ -9,7 +9,7 @@ const box = (w, h, d, c) => new THREE.Mesh(new THREE.BoxGeometry(w, h, d), M(c))
 const cyl = (r, h, c, seg = 32) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg), M(c)); m.rotation.x = PI / 2; return m; };
 
 export const SPEC = {
-  guitar: { body: 0xae65fd, neck: 0x2b2050, board: 0x1d1636, pick: 0xffffff, str: 0xf2eefc, long: 1, n: 6, scale: 0.85 },
+  guitar: { body: 0xff5f9e, neck: 0x2b2050, board: 0x1d1636, pick: 0xffffff, str: 0xf2eefc, long: 1, n: 6, scale: 0.85 },
   bass: { body: 0xfcba32, neck: 0x3a2410, board: 0x24160a, pick: 0x5a381a, str: 0xfff4dc, long: 1.35, n: 4, scale: 0.95 },
 };
 export const TH = 28;   // ボディの厚み

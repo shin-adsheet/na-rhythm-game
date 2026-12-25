@@ -11,9 +11,9 @@ import { THREE, scene, setCam, cam, timeAt, makeChar, base, mix, add, hitW, anti
 export const SH = makeChar('shia'), KI = makeChar('kia'); SH.isMain = KI.isMain = true;
 // 地面より下を隠す（色は描かず、奥行きだけ書く板）
 { const occ = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true, side: THREE.DoubleSide })); occ.rotation.x = -Math.PI / 2; occ.position.y = -2; occ.renderOrder = -10; scene.add(occ); }
-const SH2 = makeChar('shia'), KI2 = makeChar('kia'); SH2.seed = 3.3; KI2.seed = 5.1;
-const MINI = Array.from({ length: 7 }, (_, i) => { const c = makeChar('shia', 0.5); c.seed = i * 1.7 + 0.4; return c; });
-const ALLC = [SH, KI, SH2, KI2, ...MINI];
+export const SH2 = makeChar('shia'), KI2 = makeChar('kia'); SH2.seed = 3.3; KI2.seed = 5.1;
+export const MINI = Array.from({ length: 7 }, (_, i) => { const c = makeChar('shia', 0.5); c.seed = i * 1.7 + 0.4; return c; });
+export const ALLC = [SH, KI, SH2, KI2, ...MINI];
 
 // ───────── 効果音のイベント ─────────
 export const EV = []; let B0 = -1e9, B1 = -1e9, GOFF = 0;
@@ -21,17 +21,17 @@ export function evWindow(b0, b1, goff) { B0 = b0; B1 = b1; GOFF = goff; }
 function ev(hit, type, vol = 1) { if (hit > B0 && hit <= B1 && GOFF + hit > -0.01) EV.push({ t: timeAt(GOFF + hit), type, vol }); }
 
 // ───────── 共通の動き ─────────
-const dipF = (f) => (f < 0.14 ? E.out(f / 0.14) : 1 - E.io((f - 0.14) / 0.86));
+export const dipF = (f) => (f < 0.14 ? E.out(f / 0.14) : 1 - E.io((f - 0.14) / 0.86));
 // その場でノる（ひざ・首・腕）
-function groove(c, b, amt = 1, sway = 1) {
+export function groove(c, b, amt = 1, sway = 1) {
   const f = b - Math.floor(b), d = dipF(f) * amt, s = Math.sin(Math.PI * b / 2) * sway * amt;
   return { thighL: [-7 * d, 0, 0], thighR: [-7 * d, 0, 0], kneeL: [14 * d, 0, 0], kneeR: [14 * d, 0, 0], spine: [4 * d, 0, -2.5 * s], head: [7 * d, 0, 4 * s], hips: [0, 0, 2 * s],
     upperArmL: [-6 * d, 0, 4 * s], upperArmR: [-6 * d, 0, 4 * s], elbowL: [-12 * d, 0, 0], elbowR: [-12 * d, 0, 0] };
 }
 const P0 = (c) => base(c);
 const sym = (L) => { const o = {}; for (const k in L) { if (k.endsWith('L')) { const v = L[k]; o[k] = v; o[k.slice(0, -1) + 'R'] = [v[0], -v[1], -v[2]]; } else o[k] = L[k]; } return o; };
-function poseSet(c, Pz, t, extra = {}) { if (window.RH_POSEFN) Pz = window.RH_POSEFN(c, Pz); applyPose(c, { ...Pz, ...extra }, t); }
-function hideAll(except) { for (const c of ALLC) c.root.visible = except.includes(c); }
+export function poseSet(c, Pz, t, extra = {}) { if (window.RH_POSEFN) Pz = window.RH_POSEFN(c, Pz); applyPose(c, { ...Pz, ...extra }, t); }
+export function hideAll(except) { for (const c of ALLC) c.root.visible = except.includes(c); }
 // カメラのキー：[拍, パラメータ, 入り方]。入り方が 'cut' のときは、その拍で切り替わる
 function camAt(K, b) {
   for (let i = 0; i < K.length - 1; i++) { const [b0, p0] = K[i], [b1, p1, e] = K[i + 1];
@@ -39,7 +39,7 @@ function camAt(K, b) {
   return K[K.length - 1][1];
 }
 // 放物線
-function arc(p0, p1, u, h) { u = clamp(u); return new THREE.Vector3(lerp(p0.x, p1.x, u), lerp(p0.y, p1.y, u) + 4 * h * u * (1 - u), lerp(p0.z, p1.z, u)); }
+export function arc(p0, p1, u, h) { u = clamp(u); return new THREE.Vector3(lerp(p0.x, p1.x, u), lerp(p0.y, p1.y, u) + 4 * h * u * (1 - u), lerp(p0.z, p1.z, u)); }
 
 // ───────── 小物の部品 ─────────
 function paperPlane() {
@@ -402,7 +402,14 @@ mkGame('click', 'スマホでぽちぽち', {
   bg: {}, tint3d: ['#2a2f6e', 0.16],
   pats: [[0, 1], [0, 0.5, 1], [0, 1, 1.5], [0, 0.5, 1.5], [0, 0.75, 1.5], [0, 0.5, 1, 1.5], [0, 1], [0, 0.5, 1, 1.5]],
   init(g) {
-    g.phones = [0xfcba32, 0xae65fd].map((c) => { const p = new THREE.Group(); const body = mesh(new THREE.BoxGeometry(90, 150, 16), c); const cam2 = mesh(new THREE.CircleGeometry(10, 12), 0x1b1828); cam2.position.set(-22, 50, -9); cam2.rotation.y = Math.PI; p.add(body, cam2); g.root.add(p); return p; });
+    // スマホ：服（黄・紫）とまぎれない色のケースに、白い背中とカメラ。こちらに見えるのは背中のほう
+    g.phones = [0xff5f9e, 0x35d6c4].map((c) => {
+      const p = new THREE.Group(), body = mesh(new THREE.BoxGeometry(112, 186, 18), c), back = mesh(new THREE.BoxGeometry(88, 160, 6), 0xffffff); back.position.z = 9; p.add(body, back);
+      const logo = mesh(new THREE.CylinderGeometry(17, 17, 5, 20), c); logo.rotation.x = Math.PI / 2; logo.position.set(0, -34, 12); p.add(logo);
+      const bump = mesh(new THREE.BoxGeometry(40, 62, 8), c); bump.position.set(-20, 44, 14); p.add(bump);
+      for (const y of [58, 31]) { const l = mesh(new THREE.CylinderGeometry(11, 11, 5, 16), 0x1b1828); l.rotation.x = Math.PI / 2; l.position.set(-20, y, 19); p.add(l); }
+      g.root.add(p); return p;
+    });
   },
   paint(X, t, gb) { paintCity(X, t, gb); },
   frame(b, t) {
@@ -428,7 +435,7 @@ mkGame('click', 'スマホでぽちぽち', {
   },
   leave() { this.phones.forEach((p) => (p.visible = false)); },
 });
-{ const bn = await loadOBJ('bench', { S: 1250, layer: 0, pal: { wood: '#ff9ec7' } }); bn.scale.x = 2.6; bn.rotation.y = Math.PI; bn.position.set(-650, 0, 165); G.click.root.add(bn); }
+{ const bn = await loadOBJ('bench', { S: 1250, layer: 0, pal: { wood: '#ff9ec7' } }); bn.scale.x = 2.6; bn.rotation.y = Math.PI; bn.position.set(-650, 0, 165); G.click.root.add(bn); G.click.bench = bn; }
 
 // ── 4. ころころリフティング（2小節）──
 // 夕方の原っぱ。きあが 3 回ポンポンして蹴る（コール）→ しあが同じリズムでヘディング 3 回して返す（レスポンス）

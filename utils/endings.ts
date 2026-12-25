@@ -50,42 +50,42 @@ export const ENDINGS: Ending[] = [
   {
     id: 'god', no: 5, title: '神エンド', subtitle: '名はもう、名ではない',
     scene: 'god', rarity: 'ultra', kind: 'clear', durationMs: 8500,
-    hint: 'ノルマの 5 倍の登録者を集める',
+    hint: 'ノルマの 3 倍の登録者を集める',
     lines: ['同時接続が、地球の人口を超えた。', 'しあしあはモニターの光に包まれ、', '「な」そのものになった。', '今日も世界中の画面に「な」が映っている。'],
     oneLiner: '（あなたの名は、全世界のモニターに映りました）',
   },
   {
     id: 'dictator', no: 6, title: '世界独裁国家エンド', subtitle: '逆らう者なし',
     scene: 'dictator', rarity: 'ultra', kind: 'clear', durationMs: 8500,
-    hint: 'ノルマの 3 倍を集め、一度も火に油を注がずにクリアする',
+    hint: 'ノルマの 2.7 倍を集め、一度も火に油を注がずにクリアする',
     lines: ['登録者が、どの国の人口より多くなった。', 'あなたの配信を見ない人は、もういない。', '国旗は「な」。国歌は配信の BGM。', '（世界独裁国家が誕生しました）'],
     oneLiner: '（あなたの配信に逆らう人がいなくなり、世界独裁国家になりました）',
   },
   {
     id: 'peace', no: 0, title: '世界平和エンド', subtitle: '争いのない星',
     scene: 'peace', rarity: 'ultra', kind: 'clear', durationMs: 8000,
-    hint: '【フル限定】炎上を全部黙って乗り切り、MISS をほとんど出さず（3%以下）、PERFECT 60% 以上でクリアする',
+    hint: '【フル限定】炎上を全部乗り切り、MISS をほとんど出さず（3%以下）、PERFECT 60% 以上でクリアする',
     lines: ['炎上しても、一度も言い返さなかった。', 'コメント欄から、悪口が消えた。', 'みんなが同じ配信を見て、笑っている。', '世界は、平和になった。'],
     oneLiner: '（あなたの配信のコメント欄から争いが消え、世界が平和になりました）',
   },
   {
     id: 'nafy', no: 7, title: 'すべてが「な」エンド', subtitle: '言語崩壊',
     scene: 'nafy', rarity: 'rare', kind: 'clear', durationMs: 7500,
-    hint: 'PERFECT を 85% 以上でクリアする',
+    hint: 'PERFECT を 95% 以上でクリアする',
     lines: ['チャット欄が「な」で埋まった。', '自動翻訳も「な」と訳しはじめた。', 'なななな、ななな「な」な。', '（翻訳：世界の言語が「な」に統一されました）'],
     oneLiner: '（あなたの名が伝わりすぎて、チャット欄も世界の言葉もぜんぶ「な」になりました）',
   },
   {
     id: 'legend', no: 8, title: '伝説のチューバーエンド', subtitle: '底辺、卒業',
     scene: 'legend', rarity: 'rare', kind: 'clear', durationMs: 7500,
-    hint: '【フル限定】炎上をすべて黙って乗り切り、ノルマの 2 倍でクリアする',
+    hint: '【フル限定】炎上をすべて乗り切り、ノルマの 1.7 倍でクリアする',
     lines: ['あの日の配信が、切り抜かれ続けた。', 'アーカイブは、教科書に載った。', '子供たちは今日も「な」を練習する。', '伝説は、あの底辺配信から始まった。'],
     oneLiner: '（あなたの配信は、伝説として教科書に載りました）',
   },
   {
     id: 'arcade', no: 0, title: '世界ゲーセン化エンド', subtitle: 'INSERT COIN',
     scene: 'arcade', rarity: 'rare', kind: 'clear', durationMs: 8000,
-    hint: '【フル限定】画面チェンジの区間を 7 つノーミスで乗り切ってクリアする',
+    hint: '【フル限定】画面チェンジの区間を 5 つノーミスで乗り切ってクリアする',
     lines: ['画面がどう変わっても、名を伝え続けた。', 'その配信が、そのまま音ゲーになった。', '全国のゲーセンに、筐体が並んだ。', '世界は、ゲームセンターになった。'],
     oneLiner: '（あなたの配信は音ゲーになって、世界中のゲームセンターに置かれました）',
   },
@@ -120,14 +120,14 @@ export const ENDINGS: Ending[] = [
   {
     id: 'invasion', no: 0, title: '宇宙人襲来エンド', subtitle: '地球、包囲される',
     scene: 'invasion', rarity: 'uncommon', kind: 'clear', durationMs: 8000,
-    hint: '7 回以上バズってクリアする',
+    hint: '5 回以上バズってクリアする',
     lines: ['バズった配信の電波が、宇宙まで届いた。', '空を埋めつくす、円盤の大群。', '「ナ星ヨリ来タ。ツヅキヲ配信シロ」', '地球は配信を続けることで、和平を結んだ。'],
     oneLiner: '（あなたの配信は、宇宙人の大群まで呼んでしまいました）',
   },
   {
     id: 'rocket', no: 12, title: '宇宙進出エンド', subtitle: '地球では足りない',
     scene: 'rocket', rarity: 'uncommon', kind: 'clear', durationMs: 7500,
-    hint: 'ノルマの 2 倍の登録者を集める',
+    hint: 'ノルマの 1.6 倍の登録者を集める',
     lines: ['登録者数が、地球の人口を超えた。', '地球にはもう、新しい視聴者がいない。', '配信機材を積んで、宇宙へ飛び立った。', '「火星のみんな、見えてる？　な！」'],
     oneLiner: '（あなたの配信は地球に収まらず、宇宙進出しました）',
   },
@@ -210,18 +210,18 @@ export function pickEnding(r: RunStats): Ending {
   const full = r.mode === 'FULL';
   if (r.cleared) {
     if (r.mode === 'FULL' && r.misses === 0 && r.extras === 0 && r.fuels === 0) return byId('glitch');
-    if (ratio >= 5) return byId('god');
-    if (ratio >= 3 && r.fuels === 0) return byId('dictator');
-    if (pRate >= 0.85) return byId('nafy');
+    if (ratio >= 3) return byId('god');
+    if (ratio >= 2.7 && r.fuels === 0) return byId('dictator');
+    if (pRate >= 0.95) return byId('nafy');
     if (full && r.fuels === 0 && r.burnsTotal > 0 && r.burnsKept === r.burnsTotal && r.misses <= Math.max(2, r.notesTotal * 0.03) && pRate >= 0.6) return byId('peace');
-    if (full && r.burnsTotal > 0 && r.burnsKept === r.burnsTotal && ratio >= 2) return byId('legend');
-    if (full && r.styleClean >= 7) return byId('arcade');
+    if (full && r.burnsTotal > 0 && r.burnsKept === r.burnsTotal && ratio >= 1.7) return byId('legend');
+    if (full && r.styleClean >= 5) return byId('arcade');
     if (r.maxCombo >= r.notesTotal * 0.5) return byId('quake');
     if (r.fuels >= 2) return byId('fire');
     if (r.pokes >= 10) return byId('mirror');
     if (r.items >= 4) return byId('alien');
-    if (r.buzzes >= 7) return byId('invasion');
-    if (ratio >= 2) return byId('rocket');
+    if (r.buzzes >= 5) return byId('invasion');
+    if (ratio >= 1.6) return byId('rocket');
     return byId('explode');
   }
   if (r.pauses >= 3) return byId('timeloop');

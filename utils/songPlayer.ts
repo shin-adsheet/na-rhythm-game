@@ -6,9 +6,14 @@
  * - 読み込めない URL（他サイトの制限など）のときは <audio> で鳴らし、その再生位置を時計にする
  */
 import { BEAT } from './chart';
-import { playSfx, SfxId } from './sfx';
+import { playSfx, SfxId, firstOnset } from './sfx';
 
 const bufferCache = new Map<string, AudioBuffer>();
+/**
+ * 標準の曲（bgm.mp3）の最初の「カッ」の位置（秒。譜面を作ったときの ffmpeg の時計で）。
+ * mp3 をほどくと、頭の無音がブラウザごとに 0〜50ms ちがう。ここを基準にそろえて、どのブラウザでも譜面と曲がぴったり合うようにする
+ */
+const FIRST_CLICK = 0.0134, SONG_LEN = [72.4, 73.2];
 
 export class SongPlayer {
   ctx: AudioContext;
@@ -23,6 +28,13 @@ export class SongPlayer {
   private nextClickBeat = 0;
   started = false;
   clicks = true;
+  /** この端末で、曲の頭がどれだけうしろにずれているか（秒） */
+  private shift = 0;
+  private measure(buf: AudioBuffer) {
+    this.shift = 0;
+    if (buf.duration < SONG_LEN[0] || buf.duration > SONG_LEN[1]) return;      // 自分の曲で遊ぶとき
+    const s = firstOnset(buf, 0.25) - FIRST_CLICK; if (Math.abs(s) < 0.09) this.shift = s;
+  }
 
   constructor() {
     this.ctx = new (window.AudioContext || (window as any).webkitAudioContext)({ latencyHint: 'interactive' });
@@ -35,14 +47,14 @@ export class SongPlayer {
   /** 曲を読み込む。AudioBuffer にできなければ <audio> にする */
   async load(url: string) {
     const cached = bufferCache.get(url);
-    if (cached) { this.buffer = cached; return 'buffer'; }
+    if (cached) { this.buffer = cached; this.measure(cached); return 'buffer'; }
     try {
       const res = await fetch(url);
       if (!res.ok) throw new Error(String(res.status));
       const data = await res.arrayBuffer();
       const buf = await new Promise<AudioBuffer>((ok, ng) => this.ctx.decodeAudioData(data, ok, ng));
       bufferCache.set(url, buf);
-      this.buffer = buf;
+      this.buffer = buf; this.measure(buf);
       return 'buffer';
     } catch {
       const el = new Audio();
@@ -56,24 +68,34 @@ export class SongPlayer {
 
   get usesBuffer() { return !!this.buffer; }
 
+  private vol = 1;
+  private ducked = 1;
   setVolume(v: number) {
-    this.gain.gain.value = v;
+    this.vol = v; this.fading = false; this.gain.gain.cancelScheduledValues(this.ctx.currentTime); this.gain.gain.setValueAtTime(v * this.ducked, this.ctx.currentTime);
     this.clickGain.gain.value = v * 0.35;
-    if (this.el) this.el.volume = v;
+    if (this.el) this.el.volume = v * this.ducked;
+  }
+  /** 曲だけを少し下げる・戻す（x＝何倍か。1 で元どおり）。効果音はそのまま */
+  duck(x: number) {
+    if (this.ducked === x || this.fading) return;
+    this.ducked = x; const g = this.gain.gain, now = this.ctx.currentTime;
+    g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.linearRampToValueAtTime(this.vol * x, now + 0.35);
+    if (this.el) this.el.volume = this.vol * x;
   }
 
   async start(fromSong = 0) {
     if (this.ctx.state === 'suspended') await this.ctx.resume();
     this.started = true;
     this.rate = 1;
+    if (this.ducked !== 1) { this.ducked = 1; this.setVolume(this.vol); }
     this.nextClickBeat = Math.max(0, Math.ceil((fromSong - 0.36) / BEAT));
     if (this.buffer) {
       const src = this.ctx.createBufferSource();
       src.buffer = this.buffer;
       src.connect(this.gain);
       // 少し先から鳴らす（曲の頭ぴったりのカウント「3」も、出だしが欠けずに予約できるように）
-      const when = this.ctx.currentTime + 0.15;
-      src.start(when, fromSong);
+      const when = this.ctx.currentTime + 0.15, off = fromSong + this.shift;
+      src.start(when + Math.max(0, -off), Math.max(0, off));
       this.src = src;
       this.anchorCtx = when;
       this.anchorSong = fromSong;
@@ -86,7 +108,7 @@ export class SongPlayer {
 
   /**
    * スピーカー・イヤホンから実際に音が出るまでの遅れ（秒）。Bluetooth だと 0.1〜0.3 秒あることもある。
-   * 画面の譜面はこの分だけ遅らせて描く（耳で聞こえている音と、目で見る「な」をそろえる）
+   * ブラウザの申告なので、当てにならない端末もある。タイミング合わせをしていれば、そこで測った値を使う（Game の visNow）
    */
   outLatency() {
     const c = this.ctx as AudioContext & { outputLatency?: number };
@@ -95,8 +117,12 @@ export class SongPlayer {
   }
   /** 曲の時刻 → AudioContext の時刻（効果音を拍ぴったりに予約するとき）。<audio> で鳴らしているときは null */
   ctxTimeOf(tSong: number) { return this.buffer && this.started ? this.anchorCtx + (tSong - this.anchorSong) / this.rate : null; }
-  /** いま耳に聞こえている所の曲の時刻（秒） */
-  audibleTime() { return this.time() - this.outLatency() * this.rate; }
+  private fading = false;
+  /** 曲の音をすっと小さくする（10 秒・30 秒モードの終わり） */
+  fadeOut(sec: number) {
+    if (this.fading) return; this.fading = true;
+    const g = this.gain.gain, now = this.ctx.currentTime; g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.linearRampToValueAtTime(0.0001, now + sec);
+  }
 
   /** いまの曲の時刻（秒） */
   time() {

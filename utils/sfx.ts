@@ -13,19 +13,37 @@ export const SFX_IDS = [
   'quota', 'res_clear', 'res_fail', 'res_record', 'rewind', 'sad', 'scratch', 'slide', 'special', 'steel', 'swing', 'ui_back', 'ui_click',
   'ui_close', 'ui_open', 'ui_start', 'ui_toggle', 'v1', 'v2', 'v3', 'v_combo', 'v_congrats', 'v_fight', 'v_final', 'v_flawless',
   'v_gameover', 'v_go', 'v_highscore', 'v_lose', 'v_prepare', 'v_ready', 'v_winner', 'zap',
+  // 自作（tools/sfx/make.py）：打った音、してみた動画
+  'g_hit', 'g_hit_big',
+  'g_milk', 'g_spoon', 'g_tap1', 'g_tap2', 'g_knee', 'g_head', 'g_kick', 'g_wood', 'g_cork', 'g_guitar', 'g_bass', 'g_splash1', 'g_splash2', 'g_whistle', 'g_step', 'g_stick', 'g_good', 'g_fail',
 ] as const;
 export type SfxId = typeof SFX_IDS[number];
 
 /** 素材ごとの音量のならし（ファイルはピークをそろえてあるので、聞こえ方の差だけ） */
 const LEVEL: Partial<Record<SfxId, number>> = {
-  ui_click: 0.5, ui_back: 0.5, ui_toggle: 0.5, ui_open: 0.55, ui_close: 0.55, keys: 0.5,
-  hit: 0.55, hit_big: 0.7, pop: 0.8, coin: 0.7, coins: 0.7,
+  ui_click: 0.55, ui_back: 1, ui_toggle: 0.5, ui_open: 0.6, ui_close: 0.6, keys: 0.9,
+  g_hit: 1, g_hit_big: 0.95, pop: 0.8, coin: 0.95, coins: 0.9, special: 1.3, poke_spin: 1.2, poke_cry: 1.2,
   computer: 0.35, fire: 0.6, glitch: 0.5, boom_low: 1, crunch: 0.85,
   v1: 0.9, v2: 0.9, v3: 0.9, v_go: 0.9,
+  // してみた動画は、曲（してみた動画のあいだは少し下げる）より 5〜8dB 大きく聞こえるようにそろえた（tools/sfx/level.py で測れる）
+  g_milk: 0.65, g_spoon: 0.62, g_tap1: 0.95, g_tap2: 0.75, g_knee: 1.35, g_head: 1.1, g_kick: 1.05, g_wood: 1, g_cork: 0.85, g_guitar: 0.7, g_bass: 0.95,
+  g_splash1: 1.15, g_splash2: 1.05, g_whistle: 0.5, g_step: 1.25, g_stick: 1.1, g_good: 0.5, g_fail: 0.5,
 };
 
 const ASSET_BASE = (process.env.ASSET_BASE as string) || 'https://raw.githubusercontent.com/mshinyukari/-/main/';
 const buffers = new Map<SfxId, AudioBuffer>();
+/**
+ * mp3 をほどいたときに頭につく無音（秒）。Chrome などは自動で取りのぞくが、残すブラウザ（iPhone の古い Safari など）もある。
+ * 頭がすぐ立ち上がる「hit」で測って、鳴らすときにこのぶんを飛ばす
+ */
+let codecLead = 0;
+/** 音の頭（いちばん大きい所の 5% をこえる所）までの秒。sec＝頭の何秒を見るか */
+export function firstOnset(buf: AudioBuffer, sec = 0.3) {
+  const d = buf.getChannelData(0), n = Math.min(d.length, Math.floor(buf.sampleRate * sec)); let m = 0;
+  for (let i = 0; i < n; i++) m = Math.max(m, Math.abs(d[i]));
+  for (let i = 0; i < n; i++) if (Math.abs(d[i]) > m * 0.05) return i / buf.sampleRate;
+  return 0;
+}
 let loading: Promise<void> | null = null;
 let ctx: AudioContext | null = null;
 let enabled = true;
@@ -56,6 +74,7 @@ export function preloadSfx(): Promise<void> {
       const data = await res.arrayBuffer();
       const buf = await new Promise<AudioBuffer>((ok, ng) => c.decodeAudioData(data, ok, ng));
       buffers.set(id, buf);
+      if (id === 'hit') { const l = firstOnset(buf, 0.1); codecLead = l > 0.008 ? l - 0.0005 : 0; }
     } catch { /* この音だけ合成音にまかせる */ }
   })).then(() => undefined);
   return loading;
@@ -119,9 +138,9 @@ export function playSfxAt(id: SfxId, when: number, o: SfxOpt = {}): boolean {
     node.connect(o.out ?? c.destination);
     const lead = o.onBeat ? (ONSET[id] ?? 0) / (o.rate ?? 1) : 0, at = when - lead, now = c.currentTime;
     // 頭が過ぎてしまったときは、過ぎたぶんだけ素材の先から鳴らす（拍とのずれを残さない）
-    if (o.onBeat && at < now) s.start(now, Math.min(buf.duration - 0.01, (now - at) * (o.rate ?? 1)));
-    else if (o.trim && !o.onBeat && SILENCE[id]) s.start(Math.max(now, when), SILENCE[id]);
-    else s.start(Math.max(now, at));
+    if (o.onBeat && at < now) s.start(now, Math.min(buf.duration - 0.01, codecLead + (now - at) * (o.rate ?? 1)));
+    else if (o.trim && !o.onBeat && SILENCE[id]) s.start(Math.max(now, when), codecLead + SILENCE[id]!);
+    else s.start(Math.max(now, at), codecLead);
     if (when > c.currentTime + 0.05) pending.add(s);
     s.onended = () => { pending.delete(s); try { s.disconnect(); g.disconnect(); node.disconnect(); } catch { /* noop */ } };
     return true;

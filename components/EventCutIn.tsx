@@ -14,6 +14,7 @@ export interface CutInData {
   move?: string;
   shield?: string;
   quota?: boolean;       // この節目でノルマ達成
+  at?: number;           // 節目のお知らせを出そうとした時刻（待たされて古くなったら出さない）
   durationMs: number;
 }
 

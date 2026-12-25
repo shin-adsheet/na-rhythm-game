@@ -326,7 +326,8 @@ function eachBurn(d: D, lead: number, fn: (b: BurnState, u0: number, u1: number,
     fn(b, (b.t0 - t) / lead, (b.t1 - t) / lead, t >= b.t0 && t <= b.t1);
   }
 }
-const burnLabel = (b: BurnState) => (b.fueled ? '火に油' : b.plan && b.plan.pattern !== 'silent' ? `炎上！${BURN_INFO[b.plan.pattern].title}` : '炎上 黙れ！');
+/** 赤い帯の上の文字。合図を押すパターンでは、合図とかさなるので出さない（やることは上の見出しに出ている） */
+const burnLabel = (b: BurnState) => (b.fueled ? '火に油' : b.plan?.cues.length ? '' : b.plan && b.plan.pattern !== 'silent' ? '' : '炎上 黙れ！');
 /** 炎上の帯の赤 */
 function burnFill(d: D, b: BurnState, y0: number, y1: number) {
   const g = d.c.createLinearGradient(0, y0, 0, y1);

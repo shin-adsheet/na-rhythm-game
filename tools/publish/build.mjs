@@ -99,7 +99,7 @@ if (process.env.LOCAL) {
   for (const f of ['three.module.js', 'three.core.js']) { const p = path.join(NM, 'three/build', f); if (fs.existsSync(p)) fs.copyFileSync(p, path.join(v, f)); }
   const ff = path.join(NM, '@fontsource/mochiy-pop-one'); if (fs.existsSync(ff)) fs.cpSync(ff, path.join(v, 'mochiy'), { recursive: true });
   write(path.join(d, 'index.html'), page('<link rel="stylesheet" href="vendor/mochiy/index.css">', '<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>', '<script src="/hook.js"></script>\n'));
-  if (!fs.existsSync(path.join(d, 'bgm'))) assets(d); else cp('public', d);
+  if (!fs.existsSync(path.join(d, 'bgm'))) assets(d); else { cp('sfx', path.join(d, 'sfx')); cp('public', d); }
 } else {
   const d = path.join(OUT, 'pages');
   fs.rmSync(d, { recursive: true, force: true });

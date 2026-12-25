@@ -4,7 +4,7 @@
  * - 音符から外れた声は「空振り」、炎上区間の声は「火に油」
  * - 通り過ぎた音符は「MISS」
  */
-import { ChartNote, BurnSection, WIN_PERFECT, WIN_GREAT, WIN_GOOD } from './chart';
+import { ChartNote, BurnSection } from './chart';
 /** 音符ごとの判定幅の倍率の最大（してみた動画） */
 const MAX_WIN = 1.6;
 import type { Judge } from './economy';
@@ -46,14 +46,15 @@ export class JudgeEngine {
   /** 判定幅の倍率（アイテム「神マイク」） */
   winMul = 1;
 
-  constructor(notes: ChartNote[], burns: BurnSection[]) {
+  /** win：PERFECT・GREAT・GOOD の幅（秒。むずかしさで変わる。difficulty.ts） */
+  constructor(notes: ChartNote[], burns: BurnSection[], private win: [number, number, number]) {
     this.notes = notes.map((n) => ({ ...n, res: null }));
     this.burns = burns.map((b) => ({ ...b, started: false, ended: false, fueled: false }));
   }
 
   /** accept：通常モード（ノーツの場所をタップ）のとき、押した場所がその音符の上か */
   input(t: number, accept?: (n: NoteState) => boolean): InputResult {
-    const good = WIN_GOOD * this.winMul;
+    const [wp, wg, good0] = this.win, good = good0 * this.winMul;
     // まだ判定していない音符のうち、いちばん近いもの（通常モードは、押した場所にある音符だけ）
     // 音符ごとの判定幅の倍率（win）があるので、近さは「その音符の幅に対する割合」でくらべる
     let best: NoteState | null = null, bestD = Infinity, bestW = 1, rejected = false;
@@ -69,7 +70,7 @@ export class JudgeEngine {
     if (!best && rejected) return { type: 'wrongSpot' };
     if (best) {
       const m = this.winMul * bestW;
-      const j: Judge = bestD <= WIN_PERFECT * m ? 'perfect' : bestD <= WIN_GREAT * m ? 'great' : 'good';
+      const j: Judge = bestD <= wp * m ? 'perfect' : bestD <= wg * m ? 'great' : 'good';
       best.res = j; best.at = t;
       return { type: 'hit', note: best, judge: j, dt: t - best.t };
     }
@@ -85,7 +86,7 @@ export class JudgeEngine {
         for (const c of plan.cues) { if (c.res) continue; const d = Math.abs(c.t - t); if (d <= good && d < cd) { cue = c; cd = d; } }
         if (cue && cue.kind === 'press') {
           cue.res = 'hit';
-          const j: Judge = cd <= WIN_PERFECT * this.winMul ? 'perfect' : cd <= WIN_GREAT * this.winMul ? 'great' : 'good';
+          const j: Judge = cd <= wp * this.winMul ? 'perfect' : cd <= wg * this.winMul ? 'great' : 'good';
           return { type: 'burnHit', burn: b, cue, judge: j };
         }
         if (cue) cue.res = 'fuel';                       // 押してはいけない合図・お手本を押した
@@ -101,7 +102,7 @@ export class JudgeEngine {
 
   tick(t: number): TickEvent[] {
     const out: TickEvent[] = [];
-    const good = WIN_GOOD * this.winMul;
+    const good = this.win[2] * this.winMul;
     while (this.cursor < this.notes.length) {
       const n = this.notes[this.cursor];
       if (n.res) { this.cursor++; continue; }

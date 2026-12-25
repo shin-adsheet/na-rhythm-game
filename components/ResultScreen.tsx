@@ -32,10 +32,14 @@ interface Props {
   vs?: Challenge | null;
   /** たどりついた場所（STAGES の番号） */
   stage: number;
+  /** 助け舟：同じ条件で続けて届かなかった回数・いま応援モードか・助け舟を選んだとき */
+  failStreak?: number;
+  assist?: boolean;
+  onHelp?: (k: 'assist' | 'easy') => void;
 }
 
 /** 結果画面（登録者のカウントアップ・ランク・実績・ランキング・共有） */
-const ResultScreen: React.FC<Props> = ({ run, revealT, ending, endingIsNew, isNewRecord, newlyIds, highScores, onTitle, onRetry, onBook, timing: timingNow, onApplyTiming, autoTiming, endSeen, endTotal, vs, stage }) => {
+const ResultScreen: React.FC<Props> = ({ run, revealT, ending, endingIsNew, isNewRecord, newlyIds, highScores, onTitle, onRetry, onBook, timing: timingNow, onApplyTiming, autoTiming, endSeen, endTotal, vs, stage, failStreak = 0, assist, onHelp }) => {
     const [applied, setApplied] = React.useState(false);
     // 補正するとズレの記録が消えるので、最初の値を覚えておく
     const [timing] = React.useState(timingNow);
@@ -102,7 +106,7 @@ const ResultScreen: React.FC<Props> = ({ run, revealT, ending, endingIsNew, isNe
                   ))}
                 </div>
                 <div className="min-w-0 leading-tight ml-1">
-                  <div className="font-black text-sm truncate">{STAGES[stage].name}まで出世</div>
+                  <div className="font-black text-[13px] leading-tight">{STAGES[stage].name}<span className="hidden sm:inline text-[11px] text-white/80">まで出世</span></div>
                   <div className="text-[11px] font-bold text-white/75 truncate">{next ? `${fmtShort(next.subs)}人で ${next.name}` : 'いちばん上までたどりついた！'}</div>
                 </div>
               </div>
@@ -119,6 +123,26 @@ const ResultScreen: React.FC<Props> = ({ run, revealT, ending, endingIsNew, isNe
               {endingIsNew && <span className="shrink-0 bg-[#ff3f9b] text-white font-black px-3 py-1.5 rounded-xl text-sm -rotate-6">初めて！</span>}
             </div>
           )}
+
+          {/* 助け舟：1 回目の失敗ではコツを 1 つだけ、2 回つづけて届かなかったら応援モード・かんたんをすすめる */}
+          {!run.cleared && run.hits > 0 && show(2500) && (() => {
+            const tip = run.fuels > 0 ? '炎上は、まん中に出る「やること」を見てから。カウントのあと1拍おいて始まります'
+              : run.misses > run.notesTotal * 0.25 ? '丸をぜんぶ追わず、曲の手拍子に合わせて押すと当たりやすくなります'
+              : timing && Math.abs(timing.ms) > 40 ? `押すのが全体に${timing.ms > 0 ? 'おそめ' : 'はやめ'}。せっていの「タイミング」で合わせるとぐっと楽になります`
+              : '終わりに近いほど登録者がどっと増えます。ラストの12秒が勝負！';
+            return (
+              <div className="animate-[pop_0.3s] mt-3 w-full max-w-md md:max-w-2xl rounded-2xl bg-[#0f4a63] border-2 border-[#6fe0ff] px-4 py-3">
+                <div className="font-black text-[15px]">{failStreak >= 2 && !assist ? 'きあきあの助け舟' : 'つぎのコツ'}</div>
+                <div className="text-xs font-bold text-white/90 leading-relaxed mt-0.5">{failStreak >= 2 && !assist ? '応援モードなら、判定が広くなって、視聴者も減りにくくなります（クリアしたら外れます）' : tip}</div>
+                {failStreak >= 2 && onHelp && (
+                  <div className="flex gap-2 mt-2">
+                    {!assist && <button onClick={() => onHelp('assist')} className="flex-1 min-h-[46px] rounded-xl bg-[#ffd24a] text-[#1a1140] font-black text-sm active:scale-95 transition-transform">応援モードで遊ぶ</button>}
+                    {run.difficulty !== 'easy' && <button onClick={() => onHelp('easy')} className="flex-1 min-h-[46px] rounded-xl bg-emerald-400 text-[#08281c] font-black text-sm active:scale-95 transition-transform">「かんたん」で遊ぶ</button>}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {vs && show(2500) && (() => {
             const win = run.subs > vs.s, draw = run.subs === vs.s, same = vs.m === run.mode && vs.d === run.difficulty;

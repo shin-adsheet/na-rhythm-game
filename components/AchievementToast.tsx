@@ -11,7 +11,16 @@ const TONE = {
   ultra: ['border-fuchsia-300', 'text-fuchsia-300'],
 };
 
-const AchievementToasts: React.FC<{ toasts: ToastItem[] }> = ({ toasts }) => (
+/** compact：説明の画面など、上に大事な文字がある所では、1 行だけの細い札にする */
+const AchievementToasts: React.FC<{ toasts: ToastItem[]; compact?: boolean }> = ({ toasts, compact }) => compact ? (
+  <div className="absolute inset-x-0 z-[80] flex flex-col gap-1 items-center pointer-events-none" style={{ top: 'max(4px, env(safe-area-inset-top))' }}>
+    {toasts.map((t) => (
+      <div key={t.id} className={`toast-in bg-[#0f0929] text-white border-2 ${TONE[t.achievement.rarity][0]} rounded-full pl-2 pr-3 h-7 flex items-center gap-1.5 text-xs font-black whitespace-nowrap`}>
+        <span className={TONE[t.achievement.rarity][1]}>実績</span>{t.achievement.title}
+      </div>
+    ))}
+  </div>
+) : (
   <div className="absolute right-3 z-[80] flex flex-col gap-1.5 items-end pointer-events-none" style={{ top: 'max(12px, env(safe-area-inset-top))' }}>
     {toasts.map((t, i) => {
       const [ring, text] = TONE[t.achievement.rarity];
